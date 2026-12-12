@@ -47,7 +47,7 @@ The [infrastructure file reference](environment-file.md) describes every key ZTP
 | Subnet, gateway, DNS servers | `networking.management.subnet`, `gateway`, `dns_servers` |
 | Site range (only with `static_method: site`) | `networking.management.site_ip_range` |
 | How the maintenance environment reaches Azure | `networking.management.provisioning_network` (the ports with role `provisioning` carry it) |
-| Outbound path and proxy | `scenario.outbound_path`: `direct` (default; the site connectivity is `Public`) or `proxy` (the site connectivity is `Proxy`, and the Device stage sends `networking.outbound.proxy.url` and `.bypass` to each maintenance environment, as the Configurator App's proxy URL and bypass list). `arc_gateway`, `proxy_arc_gateway` and `private_path` stop the run: Microsoft doesn't support Arc gateway with simplified machine provisioning in the preview. Bypass list rules from Learn: each machine's address and NetBIOS name, the cluster's, the infrastructure addresses; `localhost`, not `<local>`; a wildcard such as `192.0.2.*`, not CIDR. |
+| Outbound path and proxy | `scenario.outbound_path`: `direct` (default; the site connectivity is `Public`) or `proxy` (the site connectivity is `Proxy`, and the Device stage sends `networking.outbound.proxy.url` and `.bypass` to each maintenance environment, as the Configurator App's proxy URL and bypass list). `arc_gateway`, `proxy_arc_gateway` and `private_path` are the Arc gateway paths; ZTP supports Arc gateway. Bypass list rules from Learn: each machine's address and NetBIOS name, the cluster's, the infrastructure addresses; `localhost`, not `<local>`; a wildcard such as `192.0.2.*`, not CIDR. |
 | Tenant, region | `azure.tenant_id`, `azure.location` |
 | Site display name, time zone | `site.name`, `site.time_zone` |
 | Subscription and resource group of the site and edge machines | `provisioning.simplified.subscription_id` and `resource_group`, else `azure.subscription_id` and `resource_group` |
@@ -73,7 +73,7 @@ These keys belong to OS configuration and deployment. ZTP doesn't map them, does
 
 | Key | Who reads it |
 | --- | --- |
-| `hardware.sbe` | OS configuration and deployment. ZTP accepts it and prints `Note: hardware.sbe ignored: SBE belongs to OS configuration.` The OS install discovers its own SBE (the `ProvisionOs` job's `SBEDiscoveryDownload` step). |
+| `hardware.sbe` | Read by ZTP's last stage (SBE and drivers) and by the OS configuration `Sbe` step, both through the azurelocal-toolkit; and by deployment. `hardware.sbe.delivery` is `winrm_copy` (default), `node_pull` or `skip` (explicit opt-out). |
 | `identity.local_admin` | The deployment admin, created in OS configuration. |
 | `networking.ntp_servers` | Time on the host, set in OS configuration. The site's time setting is `Automatic`. |
 | The other ports in `nodes[].network_adapters` (no role `management` or `provisioning`) | OS configuration (DHCP off, unused adapters disabled). The provisioned OS names its ports `Port0` to `Port6`, so find them by MAC there. |

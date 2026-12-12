@@ -32,7 +32,7 @@ ZTP ends at the Handoff, so it reads nothing that OS configuration or deployment
 
 | Key | Who reads it |
 | --- | --- |
-| `hardware.sbe` | OS configuration and deployment. ZTP prints `Note: hardware.sbe ignored: SBE belongs to OS configuration.` The OS install discovers its own SBE. |
+| `hardware.sbe` | Read by ZTP's last stage (SBE and drivers) and by the OS configuration `Sbe` step, both through the azurelocal-toolkit, and by deployment. `hardware.sbe.delivery` picks the route: `winrm_copy` (default), `node_pull` or `skip` (explicit opt-out). |
 | `identity.*` | The deployment admin and the domain, in OS configuration and deployment. |
 | `networking.ntp_servers` | Time on the host, set in OS configuration. The site's time setting is `provisioning.simplified.ntp`. |
 | `networking.intents`, `networking.storage`, `cluster`, `storage`, `environment` | Deployment. |
@@ -48,7 +48,7 @@ OS configuration (azurelocal-toolkit [Phase 03 OS Configuration](https://azurelo
 | `_metadata.schema_version` | Yes | `5.x.y` | The schema. Anything else is exit code 2. |
 | `_metadata.scope` | Optional | `ztp` or `full` | For the toolkit's validator: `ztp` requires only the keys ZTP reads. |
 | `scenario.os_install` | Yes | `simplified` | ZTP provisions with simplified machine provisioning only. |
-| `scenario.outbound_path` | Optional | `direct` (default) or `proxy` | How the machines reach Azure. `direct`: the site's connectivity setting is `Public`. `proxy`: it is `Proxy`, and the Device stage sends `networking.outbound.proxy` to every node's maintenance environment. `arc_gateway`, `proxy_arc_gateway` and `private_path` are refused: Microsoft doesn't support Arc gateway with simplified machine provisioning in the preview. |
+| `scenario.outbound_path` | Optional | `direct` (default) or `proxy` | How the machines reach Azure. `direct`: the site's connectivity setting is `Public`. `proxy`: it is `Proxy`, and the Device stage sends `networking.outbound.proxy` to every node's maintenance environment. `arc_gateway`, `proxy_arc_gateway` and `private_path` are Arc gateway paths; ZTP supports Arc gateway. |
 | `networking.outbound.proxy.url` | With `proxy` | `http://<host>:<port>` | The proxy server. A plain proxy: no credentials, no PAC file, no `.local` domain (Learn). |
 | `networking.outbound.proxy.bypass` | With `proxy` | Non-empty list | What goes direct: each machine's address and NetBIOS name, the cluster's, and the infrastructure addresses. One entry per item; `localhost`, not `<local>`; a wildcard such as `192.0.2.*` for a subnet (no CIDR) and `*.improbability.cloud` for a domain. |
 
@@ -81,7 +81,7 @@ OS configuration (azurelocal-toolkit [Phase 03 OS Configuration](https://azurelo
 | `networking.management.subnet` | Yes | CIDR, for example `192.0.2.0/24` | Prefix length of the static address. Every static address must be inside it. Also the default scan range of the Device stage. |
 | `networking.management.gateway` | Yes | IPv4 | The default gateway of the management port. |
 | `networking.management.dns_servers` | Yes | List of IPv4 | DNS of the management port. Learn: DNS servers can't be changed after deployment ([DNS server considerations](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations#dns-server-considerations)). |
-| `networking.management.vlan_id` | Optional | 0-4094 | The VLAN the host tags on the management port, for the Device and Network stages and the site's `Manual` setting. 0 for an access port. Default: the management port's `vlan_id` (0 when its `vlan_mode` is `access`). |
+| `networking.management.vlan_id` | Optional | 0-4094 | The VLAN the host tags on the management port, for the Device and Network stages and the site's `Manual` setting. 0 for an access port. Default: the management port's `vlan_id` (0 when its `vlan_mode` is `access`). While ZTP runs, the switch port itself carries the management VLAN untagged (native), with DHCP on it. |
 | `networking.management.static_method` | Optional | `device` (default) or `site` | Who sets a static management address. `device`: the Device stage, on the port with the management MAC, in the maintenance environment before the claim. The site's network setting is `Automatic` and the claim carries no `Manual` adapter, so that address is the only static the node gets. `site`: Microsoft's OS install, from the site's `Manual` setting over `site_ip_range` and a `Manual` adapter in the claim, keyed by MAC. For environments without the Device stage. With `site`, the install puts the address on the first ready port and ignores the MAC (seen live on a Dell AX-760); the Network stage then reports it. |
 | `networking.management.site_ip_range.start`, `.end` | Optional | IPv4, inside `subnet`, start before end | Only with `static_method: site`: the address range of the site's `Manual` network setting. Default: the lowest to the highest static node address. Every static node address must be inside it. |
 | `networking.management.provisioning_dhcp_range.start`, `.end` | Optional | IPv4, start before end, at most 4096 addresses | The DHCP pool on the provisioning network, where the maintenance environment takes its address. The Device stage scans it on TCP 20001 for each node without a maintenance address. Default: the management subnet. A node's static address must not be inside it. |
