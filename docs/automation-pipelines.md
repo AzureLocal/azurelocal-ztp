@@ -20,8 +20,8 @@ Microsoft-hosted and Linux runners can't run this. The runner must be a **self-h
 
 | Reason | Detail |
 | --- | --- |
-| The BMCs read the images from an SMB share on the runner | The Boot stage shares the images with Windows SMB, a local account and a Windows Firewall rule. Each BMC connects to the runner on TCP 445. A hosted runner isn't reachable from your BMCs. |
-| The runner must reach the BMCs and the maintenance environment | Redfish over HTTPS to each BMC (Boot, Bootstrap, Vouchers, Restore), and TCP 20001 to each node's maintenance environment during Device: its `maintenance_address`, or every address of `networking.management.provisioning_dhcp_range` that the stage scans. ZTP makes no WinRM connection to the nodes. |
+| The BMCs read the images from an SMB share on the runner | The Boot stage shares the images with Windows SMB, a local account and a Windows Firewall rule. Each BMC connects to the runner on TCP 445. A hosted runner isn't reachable from your BMCs: the runner must be on a path the site routes back to, with TCP 445 reachable from the BMC subnet. |
+| The runner must reach the BMCs and the maintenance environment | Redfish over HTTPS to each BMC (Boot, Bootstrap, Vouchers, Restore), and TCP 20001 to each node's maintenance environment during Device: its `maintenance_address`, or every address of `networking.management.provisioning_dhcp_range` that the stage scans. ZTP's own stages make no WinRM connection to the nodes; with `hardware.sbe.delivery` `winrm_copy` the toolkit's last-stage call does. |
 | Elevation | The share, the local account and the firewall rule need administrator rights. Run the runner as a service under an account in local Administrators. |
 | State on disk | The images, vouchers, state file and handoff are in the media folder (`provisioning.simplified.media_path`), outside the checkout: a run refuses a folder inside a git working tree. A resume must run on the **same runner**, with the same `provisioning.simplified.media_path`. |
 
@@ -30,7 +30,7 @@ Set the runner up once:
 - PowerShell 7, the Az modules, `powershell-yaml`, and the Azure CLI with Bicep. See [Management host](operator-guide.md#management-host).
 - Give it a dedicated label or capability (the examples use `ztp`) so that every job of a run lands on it.
 - Don't let a workspace clean delete the parent of the checkout. In Azure DevOps, don't set `workspace: clean: all`. In GitLab, pin the clone path (see the GitLab example).
-- Put the infrastructure file on the runner, or check it out from a private repository. ZTP needs no SBE. The infrastructure file has no secrets, but it has your addresses and IDs; keep it out of this public repository.
+- Put the infrastructure file on the runner, or check it out from a private repository. The last stage calls the azurelocal-toolkit, so check it out on the runner too (`AZL_TOOLKIT_ROOT`, or a clone next to this repository), and the SBE package must be on a share the runner can read. The infrastructure file has no secrets, but it has your addresses and IDs; keep it out of this public repository.
 
 ## Identity
 
@@ -71,6 +71,6 @@ Re-running the execute job asks for the approval again. That's intended: it can 
 
 ## After the run
 
-The handoff is in `<media_path>\ztp-state\` on the runner: `<run>.ztp-handoff.json`, `<run>.ztp-cluster-inputs.yaml` and `<run>.arc-machine-names.json`. ZTP ends there: the machines are Provisioned and Arc-connected, with the management address on the management port. The next pipeline step is OS configuration (OEM drivers, an SBE in `C:\SBE` (optional, only when a person asks for it), DHCP off on the other NICs, DNS and time, the deployment admin; [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/)), then Validate and Deploy. Pass the `arcMachineResourceId` values to your cluster deployment pipeline, and check each node's `managementAddressVerified` first. The handoff holds Azure resource IDs but no secrets. If you publish it as a pipeline artifact, keep the artifact private.
+The handoff is in `<media_path>\ztp-state\` on the runner: `<run>.ztp-handoff.json`, `<run>.ztp-cluster-inputs.yaml` and `<run>.arc-machine-names.json`. ZTP ends there: the machines are Provisioned and Arc-connected, with the management address on the management port. The next pipeline step is OS configuration (the SBE in `C:\SBE` (ZTP's last stage side-loads it through the toolkit; OS configuration checks the node and copies it only if missing), DHCP off on the other NICs, DNS and time, the deployment admin; [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/)), then Validate and Deploy. Pass the `arcMachineResourceId` values to your cluster deployment pipeline, and check each node's `managementAddressVerified` first. The handoff holds Azure resource IDs but no secrets. If you publish it as a pipeline artifact, keep the artifact private.
 
 The examples call only the parameters `Invoke-ZtpEnvironment.ps1` has: `-InfrastructureFile`, `-Node`, `-From`, `-UseManagedIdentity` and `-Execute`.

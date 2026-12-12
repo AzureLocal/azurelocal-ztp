@@ -76,15 +76,15 @@ Adding an OEM is adding a file, not code. The file holds the BMC layer only, for
            "signals": { "bootedFromMedia": [...], "completion": [...], "reset": [...] }, "signalsStatus": "unverified: ..." } }
 ```
 
-## No SBE in ZTP
+## The SBE and the media
 
-ZTP doesn't find, download, check or stage an OEM Solution Builder Extension (SBE).
+The maintenance ISO carries no OEM Solution Builder Extension (SBE). ZTP carries no SBE code either: its last stage calls the azurelocal-toolkit.
 
 - **The OS install discovers its own.** Microsoft's provisioned OS install runs SBE discovery itself: the `ProvisionOs` job has an `SBEDiscoveryDownload` step.
 - **The maintenance ISO has no SBE slot.** No Microsoft source says the maintenance environment reads one (`prov_config/download` is staged onto the maintenance OS only), so nothing SBE-related goes on the media.
-- **Staging the SBE is OS configuration, and the side-load is optional.** The vendor package itself is a requirement that must be ready on a share before OS configuration. The toolkit copies it to the nodes only when a person asks for it (`hardware.sbe.delivery` is `winrm_copy` or `node_pull`); never by default. Learn says to install the OEM's drivers and firmware, and to place the SBE in `C:\SBE` on each machine before deployment ([install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os#install-drivers-and-firmware)). That happens after ZTP, in [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/), before Validate and Deploy.
+- **The side-load is not off by default, and it happens in two places, both from the toolkit.** The vendor package must be ready on a share first. ZTP's last stage (SBE and network drivers) copies it to the nodes, and the OS configuration `Sbe` step checks each node first and copies only if the package is missing. `hardware.sbe.delivery` picks the route: `winrm_copy` (default), `node_pull`, or `skip` (an explicit opt-out). Nothing is hardcoded. Learn says to install the OEM's drivers and firmware, and to place the SBE in `C:\SBE` on each machine before deployment ([install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os#install-drivers-and-firmware)). The rest happens after ZTP, in [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/), before Validate and Deploy.
 
-A file that still carries SBE settings works. The run ignores them and prints a note: `Note: hardware.sbe ignored: SBE belongs to OS configuration.`, or `<key> in <file> ignored: SBE belongs to OS configuration.` for `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath` in an orchestrator settings file.
+A retired key in an orchestrator settings file works. The run ignores it and prints a note: `<key> in <file> ignored: SBE belongs to OS configuration.` for `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath` in an orchestrator settings file.
 
 ## What is proven and what is not
 

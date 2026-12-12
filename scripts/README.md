@@ -41,6 +41,7 @@ Earlier versions of this folder had `common/`, `tools/` and `examples/`, with th
 | --- | --- |
 | Reading the configuration | `simplified-provisioning/ZtpEnvironment.Common.ps1` (`Read-ZtpInfrastructure`) reads the master `infrastructure.yml`. The toolkit's templates (`config/variables/examples`) and its `Test-InfrastructureFile.ps1` replace `cluster-config.md`, `cluster-reference.env` and their generators and validators |
 | Secrets | The toolkit's secret resolver, `scripts/common/secrets/AzlSecret.psm1` (`keyvault://`, `env://`, `file://`, `command://`). Vaults and a check that the secrets the file names exist: the toolkit's `Deploy-KeyVaults.ps1` |
+| SBE side-load and network drivers (ZTP's last stage) | ZTP carries no copy of this code: the stage calls azurelocal-toolkit (`scripts/common/sbe/AzlSbePackage.psm1` and the OS configuration `Sbe` step). `hardware.sbe.delivery` picks `winrm_copy` (default), `node_pull` or `skip` |
 | Hardware discovery (serial numbers, MACs, inventory) | azurelocal-toolkit `Invoke-HardwareDiscovery.ps1`, `Get-HardwareInventory.ps1`, `Update-InfrastructureYml-FromDiscovery.ps1` |
 | Maintenance ISO download, share, mount, boot source, restart, watch | `Get-ZtpBootstrapIso.ps1`, `Publish-MaintenanceIso.ps1`, `Mount-ZtpVirtualUsb.ps1` (`Mount`, `Eject`, `Status`, `-Restart`), `Start-MaintenanceBoot.ps1`, `Wait-ZtpBootstrapComplete.ps1`, `Start-ZtpMonitor.ps1` |
 | Resource group | `Invoke-ZtpAzureProvisioning.ps1` (`provisioning.simplified.create_resource_group`); outside ZTP the toolkit's `Deploy-ResourceGroups.ps1` |

@@ -20,7 +20,7 @@ That isn't ready for Validate. OS configuration comes next; see [What's next: OS
 4. Run [execute](#step-3-run-execute) and [watch it](#watch-the-run).
 5. Take the [handoff](#what-to-hand-to-the-cluster-deployment) to [OS configuration](#whats-next-os-configuration).
 
-The stages run in this order: Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff.
+The stages run in this order: Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff, then the last stage, SBE and drivers (it calls the azurelocal-toolkit; ZTP carries no copy of its code).
 
 On live runs, two nodes took about 1.5 to 2 hours from the start to Ready to cluster. A node that registers late can add up to about 45 minutes. That figure was **proven on Dell AX-760 / iDRAC 7.30**. With `bios_during_provisioning` set, the Restore stage adds a BIOS restart, a 5-minute settle and the wait until Arc reports each machine Connected again.
 
@@ -70,7 +70,8 @@ The template gives each edge machine's identity the right to assign **Key Vault 
 | Redfish over HTTPS on, reachable from the management host. | Self-signed certificates are accepted. |
 | Virtual media on, with the USB-stick (`RemovableDisk`) slot. | The CD slot isn't used. An ISO on the iDRAC CD slot failed in testing. |
 | A BMC account that can insert virtual media, change BMC and BIOS attributes, set the boot override and reset the server. | Store the user name and password behind secret references (Key Vault by default). |
-| The BMC can reach the management host on TCP 445 (SMB). | The iDRAC's SMB client connects out from its management IP. No inbound SMB port is needed on the BMC. |
+| The BMC can reach the management host on TCP 445 (SMB). | The iDRAC's SMB client connects out from its management IP. No inbound SMB port is needed on the BMC. The host that serves the ZTP files must be on a path the site routes back to (TCP 445 reachable from the BMC subnet). |
+| Each node's switch port carries the management VLAN untagged (native), with DHCP on it. | The maintenance environment takes its lease without a VLAN tag. |
 | On iDRAC: the manager attribute `RFS.<n>.WriteProtected` is exposed. | The run sets it to `Read Write` with a Redfish PATCH on `/redfish/v1/Managers/iDRAC.Embedded.1/Attributes` before the insert, and back to `Read Only` on eject. On iDRAC 7.30, `InsertMedia` rejects a `WriteProtected=false` field (`IDRAC.2.9.SYS458`), so the attribute is the only way to get a writable slot. **Proven on Dell AX-760 / iDRAC 7.30.** |
 | The factory default BMC password is changed. | |
 
@@ -178,7 +179,7 @@ Set-AzKeyVaultSecret -VaultName kv-iic-mgmt-01 -Name maintenance-password -Secre
 
 3. Run the [plan](#step-2-run-the-plan). It shows the pinned version in the Azure stage (`-OsVersion`) before anything changes.
 
-ZTP doesn't check the build against an OEM SBE. The vendor SBE package is a requirement that must be ready before OS configuration (the toolkit checks it in the pre-cluster gate); only the build-time side-load is optional, and OS configuration does it only when a person asks for it (`hardware.sbe.delivery`). Pin a build your OEM validated the SBE with. Without the side-load, the machines keep the OEM drivers the OS already has. The handoff's `solution.vsrVersion` records the build actually installed.
+ZTP doesn't check the build against an OEM SBE itself. The vendor SBE package must be ready on a share before ZTP's last stage (the toolkit checks it in the pre-cluster gate). The side-load is not off by default: ZTP's last stage and the OS configuration `Sbe` step both do it, from the toolkit, and OS configuration checks the node first and copies only if the package is missing. `hardware.sbe.delivery` picks the route (`winrm_copy` default, `node_pull`, or `skip` as an explicit opt-out). Pin a build your OEM validated the SBE with. With `skip`, the machines keep the OEM drivers the OS already has. The handoff's `solution.vsrVersion` records the build actually installed.
 
 To change the build of machines that are already provisioned, provision them again from `Boot`: delete their provisioned machines first, because a voucher can claim a machine only once. See [Resume a stopped run](#resume-a-stopped-run).
 
@@ -235,11 +236,10 @@ See [BIOS settings](environment-file.md#bios-settings).
 
 ### SBE settings in an older file
 
-ZTP has no SBE settings. A file that still carries them works; the run ignores them and prints one note:
+The SBE settings are `hardware.sbe` in the infrastructure file, read by the toolkit. A retired key in an orchestrator settings file works; the run ignores it and prints one note:
 
 | The file has | The run prints |
 | --- | --- |
-| `hardware.sbe` | `Note: hardware.sbe ignored: SBE belongs to OS configuration.` |
 | `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath` in an orchestrator settings file | `<key> in <file> ignored: SBE belongs to OS configuration.` |
 
 The deployment admin (`identity.local_admin`), the time servers (`networking.ntp_servers`), the other ports in `network_adapters` and `hardware.model` are also not read. OS configuration reads them.
@@ -365,7 +365,7 @@ Before it writes the handoff, the run has checked each node:
 | The reserved address on the adapter with the management MAC | Network (Mode A). The handoff records it as `managementAddressVerified`. |
 | The `bios_during_provisioning` values set back | Restore. The handoff records them as `biosRestored`. |
 
-That's ZTP's result. It doesn't check drivers, the SBE package, DHCP on the other ports, DNS or time on the host, or the deployment admin; those belong to [OS configuration](#whats-next-os-configuration).
+That's ZTP's result. It doesn't check DHCP on the other ports, DNS or time on the host, or the deployment admin; those belong to [OS configuration](#whats-next-os-configuration).
 
 ## What to hand to the cluster deployment
 
@@ -451,7 +451,7 @@ ZTP doesn't do any of these. OS configuration does:
 | --- | --- |
 | Set the static management address by MAC (Modes B and C) | [Task 03: Static IP](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-03-configure-static-ip-address) |
 | Install the OEM drivers | [Phase 03](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/) |
-| Side-load the SBE package into `C:\SBE` (optional: only when a person asks for it, never by default; the package itself must already be on a share) | [Phase 03](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/) |
+| Check each node for the SBE package in `C:\SBE` and copy it only if it is missing (the `Sbe` step, from the toolkit, by `hardware.sbe.delivery`; ZTP's last stage has already side-loaded it unless the route is `skip`; the package itself must already be on a share) | [Phase 03](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/) |
 | Turn DHCP off on the other NICs, and disable the unused ones | [Task 04: Disable DHCP on all adapters](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-04-disable-dhcp-on-management-adapter), [Task 09: Disable unused adapters](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-09-disable-unused-network-adapters) |
 | Set DNS on the host | [Task 05: DNS](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-05-configure-dns-servers) |
 | Set time on the host | [Task 07: NTP](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-07-configure-time-synchronization-ntp) |

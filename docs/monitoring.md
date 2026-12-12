@@ -72,7 +72,7 @@ The run doesn't read the job's `properties.error`. That matters after a resubmit
 
 | Lines | Written by |
 | --- | --- |
-| `Note: <key> ignored: SBE belongs to OS configuration.` | The entry point, before the run, when the infrastructure file still carries `hardware.sbe`. Nothing to do; ZTP doesn't read them. |
+| `Note: <key> ignored: SBE belongs to OS configuration.` | The orchestrator, for a retired `Sbe*` key (`SbeModel`, `SbeFamily`, `SbeSolutionVersion`, `SbePackagePath`) in an older settings file. Nothing to do; the SBE settings are `hardware.sbe` in the infrastructure file. |
 | `[HH:mm:ssZ] [ztp] ...` | The orchestrator: the stage table at the start, `=== Stage <name> ===`, and `Stage <name> completed in <n> min: <evidence>` |
 | `[HH:mm:ssZ] node-01 lifecycle ...`, `... stage ...`, `... job ProvisionOs ...`, `... step ...` | The Ready wait, and the Ready watch after Restore, one line per change |
 | `[HH:mm:ssZ] [ztp] Restore: BIOS set back on ...; waiting 5 min, ...` | Restore, after the BIOS restart, before it checks the machines in Azure again |

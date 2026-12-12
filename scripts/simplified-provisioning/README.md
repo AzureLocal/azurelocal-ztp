@@ -2,7 +2,7 @@
 
 Stage scripts that take nodes from bare metal to Arc-connected machines ready to cluster, using Microsoft's Simplified machine provisioning (preview, East US only) without a physical USB stick. PowerShell 7. Every script is a **plan by default**; hardware and Azure change only with an explicit `-Execute`.
 
-ZTP ends at the Handoff: each machine is Provisioned in Azure and Arc-connected, with its management address on the management port (found by MAC). OEM drivers, an SBE (optional, only when a person asks for it), DHCP off on the other ports, DNS and time on the host, and the deployment admin are OS configuration, which comes next: [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/).
+ZTP ends at the Handoff: each machine is Provisioned in Azure and Arc-connected, with its management address on the management port (found by MAC). The SBE side-load and network drivers are the last ZTP stage, which calls the azurelocal-toolkit (ZTP carries no copy of its code; `hardware.sbe.delivery` picks `winrm_copy` (default), `node_pull` or `skip`); OS configuration checks each node and copies the SBE only if missing. DHCP off on the other ports, DNS and time on the host, and the deployment admin are OS configuration, which comes next: [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/).
 
 Docs: [Prerequisites](../../docs/prerequisites.md), [Automated bootstrap](../../docs/automated-bootstrap.md) (the whole path, states, handoff, proofs still needed), [Bootstrap media](../../docs/bootstrap-media.md), [Redfish virtual USB and voucher read-back](../../docs/redfish-virtual-usb-vouchers.md) and [Azure provisioning from vouchers](../../docs/azure-provisioning-vouchers.md). They state what is proven live and what is not.
 
@@ -12,7 +12,7 @@ Docs: [Prerequisites](../../docs/prerequisites.md), [Automated bootstrap](../../
 |-------|--------|--------------|
 | All | `Invoke-ZtpProvisioning.ps1` | Runs the stages below in order (Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff), checks each result before the next, records completed stages in a state file and resumes there (`-Stage`, `-From`, `-ResetState`). Settings from parameters or a JSON file (`-ConfigPath`). |
 | Resolve | `Get-ZtpBootstrapIso.ps1` | Finds the newest published maintenance ISO (`aka.ms/aep/installeros/<YYMM>`, calendar rule, preview opt-in), downloads it with resume, verifies it (trust on first use) and writes `bootstrap-manifest.json`. |
-| Media | `Invoke-ZtpPrepareMedia.ps1` | Config-file driven: Resolve plus one verified image per node. No SBE: the OS install discovers its own. |
+| Media | `Invoke-ZtpPrepareMedia.ps1` | Config-file driven: Resolve plus one verified image per node. No SBE on the media; the last stage side-loads it through the toolkit. |
 | Media | `New-ZtpVirtualUsbImage.ps1` | One raw `.img` per node: GPT, one FAT32 partition labelled `CDROM`, maintenance ISO contents, optional `edgeuser` hash. |
 | Boot | `Publish-MaintenanceIso.ps1` | Read-write SMB share for the images, one generated account, TCP 445 only from the BMCs; `-Remove` undoes it. |
 | Boot | `Mount-ZtpVirtualUsb.ps1` | `-Action Mount`, `Eject`, `Status` on the BMC USB-stick slot; read-back proof, one-time USB boot, `-Restart` needs `-ConfirmNotClustered`. |
