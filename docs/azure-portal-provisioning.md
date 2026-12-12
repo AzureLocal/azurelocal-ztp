@@ -131,7 +131,7 @@ After creating the site, configure the provisioning settings. These settings app
 
 > [!NOTE]
 > **Note**
-> Support for Azure Arc gateway (which enables minimal endpoint connections to Azure Arc) is not supported in this preview. You will be notified when it becomes available.
+> Azure Arc gateway (minimal endpoint connections to Azure Arc) is supported by ZTP now. The older portal wording that it wasn't is stale.
 >
 ## Step 4: Provision Machines
 

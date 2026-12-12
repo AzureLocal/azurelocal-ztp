@@ -17,11 +17,11 @@ Microsoft's [simplified machine provisioning (preview)](https://learn.microsoft.
 7. Sets back any BIOS value that was changed for the install only, and waits until each machine is Connected again.
 8. Writes a handoff with each machine's Arc machine name and `arcMachineResourceId`.
 
-The stages are Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore and Handoff.
+The stages are Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore and Handoff, then the last stage, SBE and drivers, which calls the azurelocal-toolkit (ZTP carries no copy of its code).
 
 You supply one thing: an infrastructure file, started from one of the toolkit's templates (see [Pick the template](operator-guide.md#pick-the-template)). Then you run `Invoke-ZtpEnvironment.ps1`, first as a plan, then with `-Execute`.
 
-**The result:** each machine is **Provisioned** in Azure and **Arc-connected**, with its management IP on the management NIC (found by MAC) as the infrastructure file says. The Arc machine IDs are in the handoff. The nodes are ready for OS configuration, not yet for Validate: OEM drivers, an SBE (optional, only when a person asks for it), DHCP off on the other NICs, DNS and time on the host, and the deployment admin come next, in [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). See [What's next: OS configuration](operator-guide.md#whats-next-os-configuration).
+**The result:** each machine is **Provisioned** in Azure and **Arc-connected**, with its management IP on the management NIC (found by MAC) as the infrastructure file says. The Arc machine IDs are in the handoff. The nodes are ready for OS configuration, not yet for Validate: The SBE and network drivers (ZTP's last stage side-loads them through the toolkit; OS configuration checks the node and copies the SBE only if missing), DHCP off on the other NICs, DNS and time on the host, and the deployment admin come next, in [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). See [What's next: OS configuration](operator-guide.md#whats-next-os-configuration).
 
 ![Azure Local ZTP: from infrastructure.yml to provisioned machines and the handoff](./diagrams/ztp-flow-to-handoff.png)
 
@@ -29,7 +29,7 @@ You supply one thing: an infrastructure file, started from one of the toolkit's 
 
 | Item | State |
 | --- | --- |
-| Microsoft feature | Preview. Provisioning resources in East US only. Arc gateway not supported ([Learn](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning)). |
+| Microsoft feature | Preview. Provisioning resources in East US only. Arc gateway is supported by ZTP (Learn's simplified provisioning article still carries an older "not supported" line; it is stale). |
 | End-to-end flow | **Proven on Dell AX-760 / iDRAC 7.30**, two nodes, Azure Local build `12.2690.1003.15`, maintenance image `10.2610.0.3063`. AX-760 isn't on Learn's validated list for this flow, so it's not supported by Microsoft. |
 | Other OEMs | The BMC handling is proven on Dell iDRAC only. Lenovo, HPE and Supermicro have OEM files with empty BMC signal patterns, marked unverified. |
 | Scope | Ends at the handoff: provisioned, Arc-connected nodes with the management address on the management NIC. OS configuration, Active Directory preparation, Validate and Deploy are separate. |

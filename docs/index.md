@@ -60,14 +60,14 @@ features:
 | --- | --- |
 | The infrastructure file: machines, BMC addresses, network, Azure subscription, resource group, site, OS build, and secret references | Every machine Provisioned on the pinned Azure Local build and Arc-connected, with its management IP on the management NIC (found by MAC), and a handoff with each machine's Arc machine name and `arcMachineResourceId` |
 
-The stages are Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore and Handoff.
+The stages are Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore and Handoff, then the last stage, SBE and drivers, which calls the azurelocal-toolkit (ZTP carries no copy of its code).
 
 ::: tip What's next: OS configuration
-ZTP ends with the nodes ready for OS configuration, not for Validate. OEM drivers, the SBE package (a requirement that must be ready first; only copying it to the nodes is optional), DHCP off on the other NICs, DNS and time on the host, and the deployment admin come next, in [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). ZTP-built nodes name their NICs `Port0` to `Port6`, so OS configuration scripts must find NICs by MAC. See [What's next](/operator-guide#whats-next-os-configuration).
+ZTP ends with the nodes ready for OS configuration, not for Validate. The SBE package must be ready first; the last ZTP stage side-loads it through the toolkit, and OS configuration checks the node and copies it only if missing (`hardware.sbe.delivery`). DHCP off on the other NICs, DNS and time on the host, and the deployment admin come next, in [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). ZTP-built nodes name their NICs `Port0` to `Port6`, so OS configuration scripts must find NICs by MAC. See [What's next](/operator-guide#whats-next-os-configuration).
 :::
 
 ::: warning Preview
-Microsoft's simplified machine provisioning is in preview, in East US only, and doesn't support Arc gateway. Read the [overview](/overview) for the current status and limits, and the [prerequisites](/prerequisites), before you start.
+Microsoft's simplified machine provisioning is in preview, in East US only. ZTP supports Arc gateway. Read the [overview](/overview) for the current status and limits, and the [prerequisites](/prerequisites), before you start.
 :::
 
 ## Reference
