@@ -1539,10 +1539,6 @@ function Read-ZtpInfrastructure {
         if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "The toolkit module $module doesn't exist." }
         Import-Module $module -Force -ErrorAction Stop
         foreach ($finding in @(Test-AzlInfrastructure -Path $full)) {
-            # The toolkit's AZL-016 still says the Arc gateway isn't supported with simplified machine provisioning. ZTP supports
-            # it (Learn: Register Azure Local with Azure Arc using Arc gateway, 2506 and later; DC-025), so that one finding is
-            # not a problem here. The government-cloud half of AZL-016 stays. Drop this when the toolkit rule is fixed.
-            if ($finding.Id -eq 'AZL-016' -and [string]$finding.Message -like "*isn't supported with simplified machine provisioning*") { continue }
             $line = "$($finding.Id) $($finding.Path): $($finding.Message)"
             if ($finding.Severity -eq 'error') { $problems.Add($line) } elseif ($finding.Severity -eq 'warning') { $warnings.Add($line) }
         }
