@@ -21,7 +21,7 @@ BeforeAll {
     'TimeoutMinutes', 'Action', 'Remove', 'SharePath', 'Stage', 'SubscriptionId', 'ResourceGroupName', 'ParameterFile', 'VoucherPath', 'OsVersion',
     'SiteMode', 'Node', 'DeploymentName', 'AdminPassword', 'PollIntervalSeconds', 'RetryProvisionOs', 'ArcMachineNameMapPath', 'ExpectedMachineName',
     'Version', 'CacheDirectory', 'IncludePreview', 'MaxTrain', 'Oem', 'EventLogPath', 'VoucherTimeoutMinutes',
-    'SkipAzureCheck', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
+    'SkipAzureCheck', 'AllowedSourceAddress', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
     $paramBlock = ($names | ForEach-Object { "[object]`$$_" }) -join ', '
     foreach ($script in 'New-ZtpVirtualUsbImage.ps1', 'Start-MaintenanceBoot.ps1', 'Wait-ZtpVoucher.ps1', 'Mount-ZtpVirtualUsb.ps1', 'Publish-MaintenanceIso.ps1',
         'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Get-ZtpBootstrapIso.ps1', 'Wait-ZtpBootstrapComplete.ps1',
@@ -620,6 +620,12 @@ Describe 'Invoke-ZtpProvisioning.ps1 settings that used to be fixed in the stage
         $device.Port | Should -Be 20011
         $device.UserName | Should -Be 'iic-user'
         ($global:ztpRunCalls | Where-Object Script -EQ 'Wait-ZtpBootstrapComplete.ps1').Params.StallMinutes | Should -Be 45
+    }
+
+    It 'passes the extra allowed share sources to the Boot stage, from a parameter or the settings file, and omits them by default' {
+        $null = & $script:invoke @{ Execute = $true; ConfirmNotClustered = $true; BmcCredential = $script:bmc; Confirm = $false; AllowedSourceAddress = @('203.0.113.0/24') }
+        ($global:ztpRunCalls | Where-Object Script -EQ 'Start-MaintenanceBoot.ps1').Params.AllowedSourceAddress | Should -Be @('203.0.113.0/24')
+        { & $script:invoke @{ AllowedSourceAddress = @('not an address') } } | Should -Throw
     }
 
     It 'reads the same settings from the settings file' {

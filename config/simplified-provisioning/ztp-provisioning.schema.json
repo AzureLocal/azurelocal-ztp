@@ -48,6 +48,7 @@
     "BootstrapStallMinutes": { "type": "integer", "minimum": 0, "maximum": 240, "default": 0, "description": "Bootstrap: how long the BMC may show no change before the watch reports a stall. 0 = the stage script's default (20)." },
     "ImageSizeGB": { "type": "integer", "minimum": 0, "maximum": 128, "default": 0, "description": "Media: size of each virtual USB image in GiB. 0 = the stage script's default (4)." },
     "ShareAccountName": { "type": "string", "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$", "description": "Boot and Vouchers: the local account the BMCs sign in to the share with. Empty = svc-ztp-media." },
+    "AllowedSourceAddress": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Boot: extra addresses or subnets allowed to reach TCP 445 on the management host beside the BMC addresses, as the host sees them after any address translation (a hub firewall with source NAT)." },
     "MaintenancePort": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 0, "description": "Device: TCP port of the maintenance environment's Configurator service. 0 = 20001." },
     "MaintenanceUser": { "type": "string", "description": "Device: the Configurator service's user name. Empty = edgeuser." },
     "InfrastructureFile": { "type": "string", "description": "Sbe stage: the infrastructure.yml (schema 5) whose hardware.sbe the toolkit reads." },

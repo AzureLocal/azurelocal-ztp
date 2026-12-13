@@ -82,7 +82,7 @@ Boot turns slot 2 off before the maintenance boot, so the LUN stays out of the i
 | Management host | Azure, Microsoft download | TCP 443 | Every stage that reads or changes Azure, Network included (it changes the node's ports through Azure, not on the node); Resolve |
 | Each node | Azure | TCP 443 (and 80) | Onboarding, OS download, Arc ([firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements)) |
 
-The host needs inbound TCP 445 from the BMC addresses only. `Publish-MaintenanceIso.ps1` creates that Windows Firewall rule, scoped to the BMC addresses in the infrastructure file. It also creates a dedicated local account with Change access on the share (Read when it shares an ISO). The Vouchers stage removes the share, the rule and the account. ZTP's own stages make no WinRM connection to the nodes; with `hardware.sbe.delivery` `winrm_copy` the toolkit's call in the last stage does (TCP 5985, from the host that runs it).
+The host needs inbound TCP 445 from the BMC addresses only. `Publish-MaintenanceIso.ps1` creates that Windows Firewall rule, scoped to the BMC addresses in the infrastructure file, plus any `-AllowedSourceAddress` you pass (the address the host sees after a translating firewall; both this rule and `os_configuration.remoting.allowed_source_cidrs` hold addresses as seen after any NAT on the path). It also creates a dedicated local account with Change access on the share (Read when it shares an ISO). The Vouchers stage removes the share, the rule and the account. ZTP's own stages make no WinRM connection to the nodes; with `hardware.sbe.delivery` `winrm_copy` the toolkit's call in the last stage does (TCP 5985, from the host that runs it).
 
 ## Data flow
 

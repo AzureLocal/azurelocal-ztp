@@ -59,6 +59,7 @@ What each stage does is in [Design and architecture](architecture.md#stages-and-
 | `-ResetState` | Forgets the recorded stages before the run. |
 | `-StatePath` | The state file (default `./ztp-provisioning.state.json`). It records the node list; a run with other nodes is refused. |
 | `-RebuildImages` | Replaces existing images in Media. |
+| `-AllowedSourceAddress` | Boot: extra addresses or subnets allowed to reach TCP 445 on this host beside the BMC addresses, as seen after any address translation. Also the settings file key `AllowedSourceAddress`. Default: none. |
 | `-KeepShare` | Leaves the share, firewall rule and account after Vouchers. |
 | `-VoucherFolder` | Takes vouchers downloaded with the Configurator App instead of reading them from the images. |
 | `-RestoreSettleMinutes` | Restore: how long to wait after the BIOS restart before checking the Arc machines again (default 5). An Arc machine reads `Connected` for a while after its host went down, so the check then also requires the machine's `LastStatusChange` to be after the restart (`Test-ProvisionedMachines.ps1 -ConnectedSince`), and repeats every `-PollIntervalSeconds` for up to `-ReadyTimeoutMinutes`. |

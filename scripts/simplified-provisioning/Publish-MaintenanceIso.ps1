@@ -25,6 +25,10 @@ or one or more raw USB images (.img) from New-ZtpVirtualUsbImage.ps1.
 Address of this host as seen from the iDRACs (management address over the VPN).
 .PARAMETER AllowedBmcAddress
 iDRAC addresses allowed to reach TCP 445 on this host.
+.PARAMETER AllowedSourceAddress
+Extra addresses or subnets (for example 203.0.113.0/24) allowed to reach TCP 445, added to the rule beside the BMC addresses.
+Use it when the BMCs reach this host through a translating firewall (source NAT): the BMCs then arrive from the firewall's
+address, not their own, so list the address the host sees after the translation. Optional.
 .PARAMETER ShareName
 SMB share name.
 .PARAMETER SharePath
@@ -45,6 +49,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Publish')][ValidateCount(1, 64)][string[]]$IsoPath,
     [Parameter(Mandatory, ParameterSetName = 'Publish')][ValidateNotNullOrEmpty()][string]$ShareHost,
     [Parameter(Mandatory, ParameterSetName = 'Publish')][ValidateCount(1, 64)][string[]]$AllowedBmcAddress,
+    [Parameter(ParameterSetName = 'Publish')][ValidateCount(0, 64)][ValidatePattern('^[0-9A-Fa-f:.]+(/\d{1,3})?$')][string[]]$AllowedSourceAddress = @(),
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,79}$')][string]$ShareName = 'ztp-maintenance-media',
     [string]$SharePath = (Join-Path $env:SystemDrive 'ZtpMaintenanceMedia'),
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$')][string]$AccountName = 'svc-ztp-media',
@@ -99,6 +104,8 @@ if (@($sources.Name | Select-Object -Unique).Count -ne $sources.Count) { throw '
 $fullSharePath = [IO.Path]::GetFullPath($SharePath).TrimEnd('\', '/')
 $inPlace = { param($Item) [string]::Equals([IO.Path]::GetFullPath($Item.DirectoryName).TrimEnd('\', '/'), $fullSharePath, [StringComparison]::OrdinalIgnoreCase) }
 $access = if ($ReadWrite) { 'read-write' } else { 'read-only' }
+# The rule's remote addresses: the BMCs, and the extra sources (a firewall that translates the BMC addresses).
+$ruleSources = @(@($AllowedBmcAddress) + @($AllowedSourceAddress) | Where-Object { $_ } | Select-Object -Unique)
 $imagePaths = @($sources | ForEach-Object { "//$ShareHost/$ShareName/$($_.Name)" })
 
 if (-not $Execute) {
@@ -108,7 +115,7 @@ if (-not $Execute) {
     }
     "PLAN: create or reset local account $AccountName with a new in-memory password"
     "PLAN: share $SharePath as $ShareName, $access for $AccountName only"
-    "PLAN: allow TCP 445 inbound from $($AllowedBmcAddress -join ', ')"
+    "PLAN: allow TCP 445 inbound from $($ruleSources -join ', ')"
     foreach ($imagePath in $imagePaths) { "PLAN: iDRAC image path $imagePath" }
     return
 }
@@ -175,7 +182,7 @@ foreach ($entry in @(Get-SmbShareAccess -Name $ShareName | Where-Object { $_.Acc
 }
 
 Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-$null = New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 445 -RemoteAddress $AllowedBmcAddress -Profile Any
+$null = New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort 445 -RemoteAddress $ruleSources -Profile Any
 
 [pscustomobject]@{
     ShareName   = $ShareName
@@ -185,4 +192,5 @@ $null = New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Al
     Access      = $access
     Credential  = [pscredential]::new($principal, $password)
     AllowedBmcs = $AllowedBmcAddress
+    AllowedSources = $ruleSources
 }

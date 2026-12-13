@@ -29,6 +29,9 @@ Share and insert the images read-only (boots, but the maintenance environment ca
 Passed to Mount-ZtpVirtualUsb.ps1: also set the iDRAC RFS.<n>.WriteProtected attributes to Read Write.
 .PARAMETER ShareHost
 Address of this host as the BMCs reach it (for example 192.0.2.10).
+.PARAMETER AllowedSourceAddress
+Passed to Publish-MaintenanceIso.ps1: extra addresses or subnets allowed to reach TCP 445 beside the BMC addresses, for BMCs
+that reach this host through a translating firewall. Optional.
 .PARAMETER NodeName
 Nodes to boot (names in -Nodes or -NodesFile).
 .PARAMETER Nodes
@@ -63,6 +66,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]{0,40}$')][string]$ImageNamePrefix = 'ztp-usb-',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]{0,79}$')][string]$ShareName = 'ztp-virtual-usb',
     [ValidatePattern('^$|^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$')][string]$AccountName,
+    [ValidatePattern('^[0-9A-Fa-f:.]+(/\d{1,3})?$')][string[]]$AllowedSourceAddress = @(),
     [switch]$ReadOnlyMedia,
     [switch]$RfsWriteAttribute,
     [Parameter(Mandatory)][string]$ShareHost,
@@ -99,6 +103,7 @@ if ($absent.Count -gt 0) { throw "Build the images first (New-ZtpVirtualUsbImage
 
 $publishArgs = @{ IsoPath = $images; SharePath = $ImageDirectory; ShareName = $ShareName; ShareHost = $ShareHost; AllowedBmcAddress = $bmcs; ReadWrite = (-not $ReadOnlyMedia) }
 if ($AccountName) { $publishArgs.AccountName = $AccountName }
+if (@($AllowedSourceAddress).Count -gt 0) { $publishArgs.AllowedSourceAddress = @($AllowedSourceAddress) }
 $usbArgs = @{
     ShareHost = $ShareHost; ShareName = $ShareName; ImageNamePrefix = $ImageNamePrefix; ReadOnly = $ReadOnlyMedia
     RfsWriteAttribute = $RfsWriteAttribute; Restart = $Restart; ConfirmNotClustered = $ConfirmNotClustered; SkipCertificateCheck = $SkipCertificateCheck

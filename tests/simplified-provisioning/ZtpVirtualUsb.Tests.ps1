@@ -482,6 +482,39 @@ Describe 'Read-write share and the virtual-USB boot plan' {
         $plan | Should -Match ([regex]::Escape('//192.0.2.10/ztp-virtual-usb/ztp-usb-node-02.img'))
     }
 
+    It 'lists the extra allowed sources beside the BMC addresses in the firewall plan, once each' {
+        $dir = Join-Path $TestDrive 'share-extra'
+        $null = New-Item -ItemType Directory -Path $dir
+        $p = Join-Path $dir 'ztp-usb-node-01.img'; Set-Content -LiteralPath $p -Value 'x'
+        $plan = (& $script:publish -IsoPath $p -SharePath $dir -ShareName ztp-virtual-usb -ShareHost 192.0.2.10 -AllowedBmcAddress 198.51.100.11 -AllowedSourceAddress 203.0.113.0/24, 198.51.100.11 -ReadWrite) -join "`
+"
+        $plan | Should -Match ([regex]::Escape('allow TCP 445 inbound from 198.51.100.11, 203.0.113.0/24'))
+        { & $script:publish -IsoPath $p -SharePath $dir -ShareHost 192.0.2.10 -AllowedBmcAddress 198.51.100.11 -AllowedSourceAddress 'not an address' -ReadWrite } | Should -Throw
+    }
+
+    It 'passes the extra allowed sources from the boot stage to the share stage, and only when given' {
+        $bin = Join-Path $TestDrive 'extra-bin'
+        $null = New-Item -ItemType Directory -Path $bin
+        Copy-Item -Path $script:start, (Join-Path $script:root '*.Common.ps1') -Destination $bin
+        Set-Content -LiteralPath (Join-Path $bin 'Publish-MaintenanceIso.ps1') -Value @'
+[CmdletBinding(SupportsShouldProcess)]
+param([string[]]$IsoPath, $SharePath, $ShareName, $ShareHost, $AllowedBmcAddress, [string[]]$AllowedSourceAddress, $ReadWrite, [switch]$Execute)
+"PUBLISH extra=$(@($AllowedSourceAddress) -join ',')"
+[pscustomobject]@{ Credential = $null; Images = @($IsoPath | ForEach-Object { [pscustomobject]@{ ImagePath = "//$ShareHost/$ShareName/$(Split-Path $_ -Leaf)"; Sha256 = 'AB' } }) }
+'@
+        Set-Content -LiteralPath (Join-Path $bin 'Mount-ZtpVirtualUsb.ps1') -Value @'
+[CmdletBinding(SupportsShouldProcess)]
+param($ShareHost, $ShareName, $ImageNamePrefix, $ReadOnly, $RfsWriteAttribute, $Restart, $ConfirmNotClustered, $SkipCertificateCheck, $NodesFile, $Nodes, [string[]]$NodeName, $Credential, $ShareCredential, [switch]$Execute)
+'@
+        $dir = Join-Path $TestDrive 'boot-extra'
+        $null = New-Item -ItemType Directory -Path $dir
+        foreach ($n in 'node-01', 'node-02') { Set-Content -LiteralPath (Join-Path $dir "ztp-usb-$n.img") -Value 'x' }
+        $with = (& (Join-Path $bin 'Start-MaintenanceBoot.ps1') -ImageDirectory $dir -ShareHost 192.0.2.10 -NodeName node-01, node-02 -Nodes $script:nodes -AllowedSourceAddress 203.0.113.0/24 6>&1 | Out-String)
+        $with | Should -Match 'PUBLISH extra=203.0.113.0/24'
+        $without = (& (Join-Path $bin 'Start-MaintenanceBoot.ps1') -ImageDirectory $dir -ShareHost 192.0.2.10 -NodeName node-01, node-02 -Nodes $script:nodes 6>&1 | Out-String)
+        $without | Should -Match 'PUBLISH extra=\s'
+    }
+
     It 'never shares an ISO read-write' {
         $iso = Join-Path $TestDrive 'media.iso'
         Set-Content -LiteralPath $iso -Value 'x'

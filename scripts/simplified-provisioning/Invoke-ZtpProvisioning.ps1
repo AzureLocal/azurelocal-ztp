@@ -189,6 +189,9 @@ Bootstrap: how long the BMC may show no change before the watch reports a stall 
 Media: size of each virtual USB image in GiB (0 = the stage script's 4).
 .PARAMETER ShareAccountName
 Boot and Vouchers: the local account the BMCs sign in to the share with (default: the stage script's svc-ztp-media).
+.PARAMETER AllowedSourceAddress
+Boot: extra addresses or subnets allowed to reach TCP 445 on this host beside the BMC addresses, as the host sees them after any
+address translation on the path (a hub firewall with source NAT). Default: none.
 .PARAMETER MaintenancePort
 Device: TCP port of the maintenance environment's Configurator service (0 = the stage script's 20001).
 .PARAMETER MaintenanceUser
@@ -263,6 +266,7 @@ param(
     [ValidateRange(0, 240)][Nullable[int]]$AdaptersTimeoutMinutes,
     [ValidateRange(0, 128)][int]$ImageSizeGB = 0,
     [ValidatePattern('^$|^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$')][string]$ShareAccountName,
+    [ValidatePattern('^[0-9A-Fa-f:.]+(/\d{1,3})?$')][string[]]$AllowedSourceAddress = @(),
     [ValidateRange(0, 65535)][int]$MaintenancePort = 0,
     [string]$MaintenanceUser,
     [string]$StatePath = (Join-Path (Get-Location) 'ztp-provisioning.state.json'),
@@ -288,7 +292,7 @@ $settable = @('BootstrapCacheDirectory', 'BootstrapVersion', 'IncludePreview', '
     'EventLogPath', 'BootstrapTimeoutMinutes', 'BootstrapVoucherTimeoutMinutes', 'SkipAzureCheck', 'Location', 'InfrastructureFile', 'HandoffPath', 'ClusterInputsPath',
     'NodesFile', 'NodeName', 'SourcePath', 'ImageDirectory', 'ImageNamePrefix', 'ShareHost', 'ShareName', 'VoucherDirectory',
     'VoucherFolder', 'VoucherWaitMinutes', 'RfsWriteAttribute', 'SkipCertificateCheck', 'KeepShare', 'SubscriptionId', 'ResourceGroupName',
-    'ParameterFile', 'OsVersion', 'SiteMode', 'DeploymentName', 'ArcMachineNameMapPath', 'ReadyTimeoutMinutes', 'PollIntervalSeconds', 'DeviceTimeoutMinutes', 'NetworkTimeoutMinutes', 'ApplyThroughAzure', 'RestoreSettleMinutes', 'BiosTimeoutMinutes', 'BootstrapStallMinutes', 'AdaptersTimeoutMinutes', 'ImageSizeGB', 'ShareAccountName', 'MaintenancePort', 'MaintenanceUser', 'StatePath')
+    'ParameterFile', 'OsVersion', 'SiteMode', 'DeploymentName', 'ArcMachineNameMapPath', 'ReadyTimeoutMinutes', 'PollIntervalSeconds', 'DeviceTimeoutMinutes', 'NetworkTimeoutMinutes', 'ApplyThroughAzure', 'RestoreSettleMinutes', 'BiosTimeoutMinutes', 'BootstrapStallMinutes', 'AdaptersTimeoutMinutes', 'ImageSizeGB', 'ShareAccountName', 'AllowedSourceAddress', 'MaintenancePort', 'MaintenanceUser', 'StatePath')
 # Settings of the old SBE selection (model, family, version, package path): the SBE now comes from hardware.sbe of the infrastructure file.
 $retired = @('SbeModel', 'SbeFamily', 'SbeSolutionVersion', 'SbePackagePath')
 if ($ConfigPath) {
@@ -475,6 +479,7 @@ function Get-ZtpStageCall {
             $p = [ordered]@{ ImageDirectory = $ImageDirectory; ImageNamePrefix = $ImageNamePrefix; ShareName = $ShareName; ShareHost = $ShareHost; NodeName = $NodeName; NodesFile = $NodesFile; Restart = [bool]$ConfirmNotClustered; ConfirmNotClustered = [bool]$ConfirmNotClustered }
             if ($BmcCredential) { $p.Credential = $BmcCredential }
             if ($ShareAccountName) { $p.AccountName = $ShareAccountName }
+            if (@($AllowedSourceAddress).Count -gt 0) { $p.AllowedSourceAddress = @($AllowedSourceAddress) }
             if ($Oem) { $p.Oem = $Oem }
             if ($BiosTimeoutMinutes -ne 30) { $p.BiosTimeoutMinutes = $BiosTimeoutMinutes }   # 30 is the stage script's own default
             if ($RfsWriteAttribute) { $p.RfsWriteAttribute = $true }
