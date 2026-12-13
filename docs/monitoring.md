@@ -216,6 +216,8 @@ $all | Where-Object node -ne '*' | Group-Object node | ForEach-Object { $_.Group
 
 ### Start it with `Start-ZtpMonitor.ps1`
 
+The node log account is only needed once the deployment starts (Validate and Deploy); following the provisioning needs none. Without `-Credential` or a Key Vault source the config says `prompt` and Sonar waits for an answer, so give one of the two on a run with no console (a pipeline, a scheduled task, another tool's launcher). The same sign-in routes as the run apply to Sonar's Azure reads: interactive `Connect-AzAccount`, a service principal or a managed identity (`Connect-AzAccount -Identity`), signed in before `Start-ZtpMonitor.ps1` runs. The event file is always the evidence path's `ztp-events.jsonl` (`provisioning.simplified.evidence_path`); pass it as `-EventLogPath`.
+
 `Start-ZtpMonitor.ps1` writes a Sonar config and starts `Start-AzlSonar.ps1` from the Sonar folder you name. Without `-Execute` it only prints the config and the command.
 
 | Parameter | Default | What it does |
@@ -230,6 +232,8 @@ $all | Where-Object node -ne '*' | Group-Object node | ForEach-Object { $_.Group
 | `-IdentityModel` | `ActiveDirectory` | `ActiveDirectory` or `LocalIdentity`. Picks Sonar's log-access guidance. |
 | `-SonarConfigPath` | `.\ztp-sonar.config.json` | Where the config is written |
 | `-Port` | `8642` | Local port of the page |
+| `-Credential` | none | The node log account, handed to Sonar (`credential.source: parameter`). With it Sonar never waits at a prompt, so a run with no console works. |
+| `-CredentialSource` | `prompt`, or `parameter` when `-Credential` is given | `prompt`, `parameter` or `keyvault`. `keyvault` needs `-CredentialVault`, `-UsernameSecret` and `-PasswordSecret`: names only, never values. |
 | `-NoBrowser` | off | Don't open the browser |
 | `-Record` | none | Record the run to this file |
 | `-Execute` | off | Write the config and start Sonar |

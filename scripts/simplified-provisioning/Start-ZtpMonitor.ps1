@@ -30,6 +30,21 @@ Label Sonar shows (default ztp-provisioning).
 Where the generated Sonar config is written (default ./ztp-sonar.config.json).
 .PARAMETER Port
 Local port of the Sonar page.
+.PARAMETER Credential
+The node log account for Sonar's log tailer, handed to Start-AzlSonar.ps1 -Credential (credential.source parameter). With it Sonar
+does not wait at a prompt, so a run with no console works. Without -Credential the source is prompt (the default), unless
+-CredentialSource says otherwise.
+.PARAMETER CredentialSource
+prompt (asked at start; the default), parameter (-Credential; chosen automatically when -Credential is given) or keyvault
+(-CredentialVault, -UsernameSecret and -PasswordSecret, names only; Sonar reads them with the signed-in Azure account and
+needs Az.KeyVault). The log account is only used once the deployment starts (Validate and Deploy); following the provisioning
+needs no node account, so on an unattended run give one of the two non-prompt sources.
+.PARAMETER CredentialVault
+keyvault source: the name of the Key Vault that holds the log account. A name, never a value.
+.PARAMETER UsernameSecret
+keyvault source: the name of the secret that holds the user name.
+.PARAMETER PasswordSecret
+keyvault source: the name of the secret that holds the password.
 .PARAMETER NoBrowser
 Do not open the browser.
 .PARAMETER Record
@@ -51,6 +66,11 @@ param(
     [string]$ClusterName = 'ztp-provisioning',
     [string]$SonarConfigPath = (Join-Path (Get-Location) 'ztp-sonar.config.json'),
     [ValidateRange(1, 65535)][int]$Port = 8642,
+    [pscredential]$Credential,
+    [ValidateSet('prompt', 'parameter', 'keyvault')][string]$CredentialSource,
+    [string]$CredentialVault,
+    [string]$UsernameSecret,
+    [string]$PasswordSecret,
     [switch]$NoBrowser,
     [string]$Record,
     [switch]$Execute
@@ -77,6 +97,11 @@ $nodes = foreach ($n in $list) {
 }
 $nodes = @($nodes)
 $nodes[0].seed = $true
+# The node log account: prompt (Sonar asks and waits), parameter (-Credential) or keyvault (names only). Never a value in the file.
+$source = if ($CredentialSource) { $CredentialSource } elseif ($Credential) { 'parameter' } else { 'prompt' }
+if ($source -eq 'parameter' -and -not $Credential) { throw "-CredentialSource parameter needs -Credential." }
+if ($source -eq 'keyvault' -and -not ($CredentialVault -and $UsernameSecret -and $PasswordSecret)) { throw '-CredentialSource keyvault needs -CredentialVault, -UsernameSecret and -PasswordSecret (names only).' }
+if ($source -ne 'keyvault' -and ($CredentialVault -or $UsernameSecret -or $PasswordSecret)) { throw '-CredentialVault, -UsernameSecret and -PasswordSecret go with -CredentialSource keyvault.' }
 $config = [ordered]@{
     subscriptionId    = $SubscriptionId.ToLowerInvariant()
     resourceGroup     = $ResourceGroupName
@@ -86,15 +111,17 @@ $config = [ordered]@{
     pollSeconds       = 20
     nodes             = $nodes
     ztpEvents         = [ordered]@{ path = [System.IO.Path]::GetFullPath($EventLogPath) }
-    credential        = [ordered]@{ source = 'prompt' }
+    credential        = [ordered]@{ source = $source }
 }
+if ($source -eq 'keyvault') { $config.credential.vault = $CredentialVault; $config.credential.usernameSecret = $UsernameSecret; $config.credential.passwordSecret = $PasswordSecret }
 $sonarArgs = @{ ConfigPath = $SonarConfigPath; Port = $Port }
 if ($NoBrowser) { $sonarArgs.NoBrowser = $true }
 if ($Record) { $sonarArgs.Record = $Record }
+if ($source -eq 'parameter') { $sonarArgs.Credential = $Credential }
 if (-not $Execute) {
     "PLAN: write $SonarConfigPath :"
     ($config | ConvertTo-Json -Depth 6)
-    "PLAN: & $start $(($sonarArgs.GetEnumerator() | ForEach-Object { if ($_.Value -is [bool]) { "-$($_.Key)" } else { "-$($_.Key) $($_.Value)" } }) -join ' ')   (read-only; sign in with Connect-AzAccount first)"
+    "PLAN: & $start $(($sonarArgs.GetEnumerator() | Where-Object { $_.Key -ne 'Credential' } | ForEach-Object { if ($_.Value -is [bool]) { "-$($_.Key)" } else { "-$($_.Key) $($_.Value)" } }) -join ' ')$(if ($source -eq 'parameter') { ' -Credential <the log account you passed>' })   (read-only; sign in with Connect-AzAccount first)"
     return
 }
 $folder = Split-Path -Parent $SonarConfigPath

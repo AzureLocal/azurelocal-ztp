@@ -351,7 +351,7 @@ if ($Execute) { foreach ($n in $NodeName) { $f = Join-Path $OutputDirectory "$Im
 Describe 'Start-ZtpMonitor.ps1' {
     BeforeAll {
         $global:ztpH_sonar = Join-Path $TestDrive 'sonar'; $null = New-Item -ItemType Directory $global:ztpH_sonar
-        Set-Content (Join-Path $global:ztpH_sonar 'Start-AzlSonar.ps1') 'param([string]$ConfigPath, [int]$Port, [switch]$NoBrowser, [string]$Record) $global:ztpH_sonarArgs = @{ ConfigPath = $ConfigPath; Port = $Port; NoBrowser = [bool]$NoBrowser; Record = $Record }'
+        Set-Content (Join-Path $global:ztpH_sonar 'Start-AzlSonar.ps1') 'param([string]$ConfigPath, [int]$Port, [switch]$NoBrowser, [string]$Record, [pscredential]$Credential) $global:ztpH_sonarArgs = @{ ConfigPath = $ConfigPath; Port = $Port; NoBrowser = [bool]$NoBrowser; Record = $Record; Credential = $Credential }'
         $global:ztpH_mon = Join-Path $global:ztpH_scripts 'Start-ZtpMonitor.ps1'
     }
     It 'prints the Sonar config and the command by default and starts nothing' {
@@ -369,6 +369,25 @@ Describe 'Start-ZtpMonitor.ps1' {
         $c.nodes[0].address | Should -Be '198.51.100.11'
         $c.PSObject.Properties.Name | Should -Not -Contain 'password'
         $global:ztpH_sonarArgs.ConfigPath | Should -Be $cfg; $global:ztpH_sonarArgs.Port | Should -Be 9001; $global:ztpH_sonarArgs.NoBrowser | Should -BeTrue
+    }
+    It 'runs unattended: -Credential gives Sonar the log account and the config says parameter, with no secret in the file' {
+        $cfg = Join-Path $TestDrive 'sonar3.json'; $global:ztpH_sonarArgs = $null
+        $cred = [pscredential]::new('log-account', (ConvertTo-SecureString 'Synthetic-Only-2!' -AsPlainText -Force))
+        & $global:ztpH_mon -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -SonarConfigPath $cfg -Credential $cred -NoBrowser -Execute
+        (Get-Content $cfg -Raw | ConvertFrom-Json).credential.source | Should -Be 'parameter'
+        (Get-Content $cfg -Raw) | Should -Not -Match 'Synthetic-Only'
+        $global:ztpH_sonarArgs.Credential.UserName | Should -Be 'log-account'
+    }
+    It 'writes the Key Vault source with names only, and refuses an incomplete or mixed credential choice' {
+        $cfg = Join-Path $TestDrive 'sonar4.json'
+        $common = @{ SonarPath = $global:ztpH_sonar; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'; NodesFile = $global:ztpH_nodes; SonarConfigPath = $cfg }
+        & $global:ztpH_mon @common -CredentialSource keyvault -CredentialVault kv-example -UsernameSecret log-user -PasswordSecret log-pass -Execute
+        $c = (Get-Content $cfg -Raw | ConvertFrom-Json).credential
+        $c.source | Should -Be 'keyvault'; $c.vault | Should -Be 'kv-example'; $c.usernameSecret | Should -Be 'log-user'; $c.passwordSecret | Should -Be 'log-pass'
+        { & $global:ztpH_mon @common -CredentialSource keyvault } | Should -Throw '*needs -CredentialVault*'
+        { & $global:ztpH_mon @common -CredentialSource parameter } | Should -Throw '*needs -Credential*'
+        { & $global:ztpH_mon @common -CredentialVault kv-example } | Should -Throw '*go with -CredentialSource keyvault*'
+        (& $global:ztpH_mon @common) -join "`n" | Should -Match '"source": "prompt"'
     }
     It 'needs the Sonar folder' {
         { & $global:ztpH_mon -SonarPath (Join-Path $TestDrive 'nothing') -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg -NodesFile $global:ztpH_nodes } | Should -Throw '*Start-AzlSonar.ps1 not found*'
