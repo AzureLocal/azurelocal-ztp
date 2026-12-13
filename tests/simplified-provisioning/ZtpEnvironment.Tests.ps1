@@ -628,8 +628,8 @@ param($params)
         $global:ztpE_calls | Should -Contain 'Connect-AzAccount'
         ($global:ztpE_calls -join "`n") | Should -Not -BeLike '*AccountId=*'
         $global:ztpE_calls.Clear()
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-0000000000aa -Execute *>&1
-        $global:ztpE_calls | Should -Contain 'Connect-AzAccount AccountId=00000000-0000-0000-0000-0000000000aa' -Because '-ManagedIdentityId implies the managed identity sign-in'
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-000000000009 -Execute *>&1
+        $global:ztpE_calls | Should -Contain 'Connect-AzAccount AccountId=00000000-0000-0000-0000-000000000009' -Because '-ManagedIdentityId implies the managed identity sign-in'
         $global:ztpE_calls.Clear()
         $rid = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-example'
         $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId $rid -Execute *>&1

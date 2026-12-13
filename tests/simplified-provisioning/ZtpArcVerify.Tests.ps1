@@ -80,8 +80,8 @@ Describe 'Test-ZtpArcMachines.ps1' {
         $global:ztpA_calls | Should -Not -Contain 'Connect True '
         $null = & $script:script -InfrastructureFile $script:infra -Node node-01 -UseManagedIdentity -InformationAction SilentlyContinue
         $global:ztpA_calls | Should -Contain 'Connect True '
-        $null = & $script:script -InfrastructureFile $script:infra -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-0000000000aa -InformationAction SilentlyContinue
-        $global:ztpA_calls | Should -Contain 'Connect True 00000000-0000-0000-0000-0000000000aa'
+        $null = & $script:script -InfrastructureFile $script:infra -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-000000000009 -InformationAction SilentlyContinue
+        $global:ztpA_calls | Should -Contain 'Connect True 00000000-0000-0000-0000-000000000009'
     }
 
     It 'has the script rules and writes nothing' {
