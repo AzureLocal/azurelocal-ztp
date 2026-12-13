@@ -41,7 +41,7 @@
     The infrastructure file: the azurelocal-toolkit infrastructure.yml, schema 5 (_metadata.schema_version 5.x). Validated
     with the toolkit's module when the toolkit is found ($env:AZL_TOOLKIT_ROOT, else a clone next to this repository), and
     always with ZTP's own checks. Any other file stops the run with exit code 2. Start from the toolkit's
-    config/variables/examples/infrastructure.example.yml or infrastructure.ztp.example.yml; docs/environment-file.md lists
+    config/variables/examples/infrastructure.example.yml or infrastructure.ztp.example.yml; docs/reference/environment-file.md lists
     the keys ZTP reads.
 .PARAMETER Node
     Nodes to provision (nodes[].name). Defaults to every node in the infrastructure file.
@@ -322,7 +322,7 @@ $bicepParameters = [ordered]@{
         ntp_server                = @{ value = [string](& $setting 'ztp.ntp.server' '') }
         alternate_ntp_server      = @{ value = [string](& $setting 'ztp.ntp.alternate_server' '') }
         # Public for scenario.outbound_path direct, Proxy for proxy. The proxy URL and bypass list go to each maintenance
-        # environment (the Device stage): the site setting's own proxy properties aren't published (see docs/variables-audit.md).
+        # environment (the Device stage): the site setting's own proxy properties aren't published (see docs/reference/variables-audit.md).
         connectivity_type         = @{ value = $outbound.ConnectivityType }
         # The Arc gateway resource ID (empty without a gateway), built from networking.outbound.arc_gateway and the subscription
         # of the machines: never a literal in the template.

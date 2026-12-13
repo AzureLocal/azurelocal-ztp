@@ -12,7 +12,7 @@ scripts/
 | You want to | Run |
 | --- | --- |
 | Provision nodes end to end (plan, then `-Execute`) | `simplified-provisioning/Invoke-ZtpEnvironment.ps1 -InfrastructureFile <path>` |
-| Drive the stages yourself | `simplified-provisioning/Invoke-ZtpProvisioning.ps1` (see [Orchestrator reference](../docs/automated-bootstrap.md)) |
+| Drive the stages yourself | `simplified-provisioning/Invoke-ZtpProvisioning.ps1` (see [Orchestrator reference](../docs/reference/orchestrator.md)) |
 | Look at or recover a node's BMC | The BMC tools: `Get-ZtpBmcJob.ps1`, `Get-ZtpBootSetting.ps1`, `Reset-ZtpBmc.ps1`, `Reset-ZtpBootSequence.ps1` (below) |
 
 The entry point and the BMC tools read the one master `infrastructure.yml` (azurelocal-toolkit schema 5) that every Azure Local tool reads; the file has no default path. No script prompts: a credential comes from a `-Credential` parameter or from a secret reference in the file.
@@ -49,7 +49,7 @@ Earlier versions of this folder had `common/`, `tools/` and `examples/`, with th
 | Azure tenant and on-premises server inventory | azurelocal-toolkit `scripts/common/discovery/` (`Inventory-AzureTenant.ps1`, `Get-TenantInfo.ps1`, `Get-OnPremInventory.ps1`) |
 | Service principals and role assignments | azurelocal-toolkit `New-CicdBootstrap.ps1` (the automation identity) and `Assign-AzureLocalRBAC.ps1`. ZTP needs no Arc onboarding principal: the claim registers the machines with Arc |
 | Cluster shutdown | azurelocal-toolkit `scripts/common/utilities/tools/Stop-AzureLocalCluster.ps1` |
-| Running from a pipeline | [`examples/pipelines/`](../examples/README.md) and [Running from a pipeline](../docs/automation-pipelines.md) |
+| Running from a pipeline | [`examples/pipelines/`](../examples/README.md) and [Running from a pipeline](../docs/runbook/pipelines.md) |
 
 ## Tests
 

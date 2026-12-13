@@ -45,33 +45,52 @@ export default defineConfig({
     ],
     sidebar: [
       {
-        text: 'Get started',
+        text: 'Start here',
         items: [
-          { text: 'Overview', link: '/overview' },
-          { text: 'Prerequisites', link: '/prerequisites' },
-          { text: 'Operator guide', link: '/operator-guide' },
-          { text: 'Monitoring a run', link: '/monitoring' },
-          { text: 'Master infrastructure.yml (schema 5)', link: '/infrastructure-schema-5' },
-          { text: 'Variables audit', link: '/variables-audit' },
-          { text: 'Infrastructure file reference', link: '/environment-file' }
+          { text: 'Overview', link: '/overview' }
         ]
       },
       {
-        text: 'Design',
+        text: 'Concepts',
         items: [
-          { text: 'Design and architecture', link: '/architecture' },
-          { text: 'The SBE and network driver stage', link: '/sbe-and-drivers' },
-          { text: 'Running from a pipeline', link: '/automation-pipelines' },
-          { text: 'Troubleshooting and known issues', link: '/troubleshooting' }
+          { text: 'Design and architecture', link: '/concepts/architecture' },
+          { text: 'Bootstrap media', link: '/concepts/bootstrap-media' },
+          { text: 'Virtual USB and vouchers', link: '/concepts/virtual-usb-and-vouchers' },
+          { text: 'Azure provisioning from vouchers', link: '/concepts/azure-provisioning' }
         ]
       },
       {
-        text: 'How it works',
+        text: 'Prerequisites',
         items: [
-          { text: 'Orchestrator reference', link: '/automated-bootstrap' },
-          { text: 'Bootstrap media', link: '/bootstrap-media' },
-          { text: 'Redfish virtual USB and vouchers', link: '/redfish-virtual-usb-vouchers' },
-          { text: 'Azure provisioning from vouchers', link: '/azure-provisioning-vouchers' }
+          { text: 'Prerequisites', link: '/prerequisites/' },
+          { text: 'Toolkit dependency', link: '/prerequisites/toolkit' },
+          { text: 'Check the BMC to share path (TCP 445)', link: '/prerequisites/bmc-to-share-check' }
+        ]
+      },
+      {
+        text: 'Runbook',
+        items: [
+          { text: 'Operator guide', link: '/runbook/operator-guide' },
+          { text: 'Monitoring a run', link: '/runbook/monitoring' },
+          { text: 'Running from a pipeline', link: '/runbook/pipelines' }
+        ]
+      },
+      {
+        text: 'Reference',
+        items: [
+          { text: 'Stage reference', link: '/reference/stages/' },
+          { text: 'SBE and network drivers (Sbe)', link: '/reference/stages/sbe-and-drivers' },
+          { text: 'Orchestrator reference', link: '/reference/orchestrator' },
+          { text: 'Handoff schema', link: '/reference/handoff' },
+          { text: 'Master infrastructure.yml (schema 5)', link: '/reference/infrastructure-schema-5' },
+          { text: 'Infrastructure file reference', link: '/reference/environment-file' },
+          { text: 'Variables audit', link: '/reference/variables-audit' }
+        ]
+      },
+      {
+        text: 'Troubleshooting',
+        items: [
+          { text: 'Troubleshooting and known issues', link: '/troubleshooting/' }
         ]
       },
       {
@@ -86,8 +105,8 @@ export default defineConfig({
         text: 'Legacy and other guides',
         collapsed: true,
         items: [
-          { text: 'Azure portal provisioning (superseded)', link: '/azure-portal-provisioning' },
-          { text: 'Single-node S2D deployment (out of ZTP scope, reference only)', link: '/single-node-s2d-deployment' }
+          { text: 'Azure portal provisioning (superseded)', link: '/legacy/azure-portal-provisioning' },
+          { text: 'Single-node S2D deployment (out of ZTP scope, reference only)', link: '/legacy/single-node-s2d-deployment' }
         ]
       }
     ],

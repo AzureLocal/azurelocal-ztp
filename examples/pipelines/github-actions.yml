@@ -1,12 +1,12 @@
 # GitHub Actions: zero-touch provisioning of Azure Local machines.
-# Plan, then a manual approval, then Execute. See docs/automation-pipelines.md.
+# Plan, then a manual approval, then Execute. See docs/runbook/pipelines.md.
 # Copy to .github/workflows/ to use it.
 #
 # Before you use it:
 # - A self-hosted Windows runner on the management network, running as a service under a local administrator account,
-#   with the prerequisites in docs/prerequisites.md. Give it the label "ztp".
+#   with the prerequisites in docs/prerequisites/index.md. Give it the label "ztp".
 # - The runner host has a managed identity (Azure VM or Azure Arc-enabled server) with the roles in
-#   docs/automation-pipelines.md. No secret is stored in GitHub: the infrastructure file holds secret references,
+#   docs/runbook/pipelines.md. No secret is stored in GitHub: the infrastructure file holds secret references,
 #   read with -Execute by azurelocal-toolkit's resolver (set AZL_TOOLKIT_ROOT on the runner, or clone the toolkit next to ZTP).
 # - An environment named azurelocal-ztp-execute with required reviewers.
 

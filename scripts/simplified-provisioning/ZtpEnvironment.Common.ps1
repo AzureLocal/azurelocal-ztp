@@ -7,7 +7,7 @@ Reads the one input of every script: the azurelocal-toolkit infrastructure.yml, 
 other file stops the run with exit code 2 (an input error). The reader validates the file (the toolkit's
 Test-AzlInfrastructure when the toolkit is found, always followed by ZTP's own checks) and maps the schema 5 keys
 ZTP reads onto the internal keys below, so every script reads one shape; every message names the schema 5 key
-(ConvertTo-ZtpSchema5Message). docs/environment-file.md lists the schema 5 keys, docs/infrastructure-schema-5.md the
+(ConvertTo-ZtpSchema5Message). docs/reference/environment-file.md lists the schema 5 keys, docs/reference/infrastructure-schema-5.md the
 mapping. Secrets stay secret references in the file and are read only through the toolkit's one resolver,
 scripts/common/secrets/AzlSecret.psm1 (Import-ZtpSecretResolver, Get-ZtpSecret, Get-ZtpBmcCredential). Nothing here talks
 to Azure or to a node, and nothing prompts.
@@ -1136,7 +1136,7 @@ function Resolve-ZtpNodeSelection {
 # Schema 5: the infrastructure.yml of azurelocal-toolkit (config/variables). Read-ZtpInfrastructure accepts nothing else,
 # validates it (with the toolkit's AzlInfrastructure module when the toolkit is found, otherwise with the built-in
 # checks here) and maps it onto the internal keys above, so every script reads one shape. The mapping is in
-# docs/infrastructure-schema-5.md.
+# docs/reference/infrastructure-schema-5.md.
 # ======================================================================================================================
 
 # A schema 5 port's ip_assignment as ZTP's management mode: dhcp_reservation (Mode A) and dhcp stay apart, so the Network

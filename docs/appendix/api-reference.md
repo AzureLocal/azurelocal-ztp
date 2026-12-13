@@ -6,7 +6,7 @@ This appendix lists every API and call the ZTP process uses, and the ones it cou
 - **Redfish on the BMC** (iDRAC on the Dell machines ZTP was proven on): BIOS attributes and pending settings, virtual media, boot override, power and reset, and the log services.
 - **The Configurator app REST service in the maintenance environment**: described in full in [Appendix B](./configurator-app-api.md), summarised here so the three families sit side by side.
 
-ZTP runs from a Windows management host and is the client for all of them. Its stages are described in [Design and architecture](../architecture.md#stages-and-gates); this page says which calls each stage makes.
+ZTP runs from a Windows management host and is the client for all of them. Its stages are described in [Design and architecture](../concepts/architecture.md#stages-and-gates); this page says which calls each stage makes.
 
 > **None of the Microsoft interfaces below is a promise of stability.** The simplified machine provisioning resources are in preview, the Configurator service is an internal interface, and iDRAC behaviour differs by firmware. Shapes and quirks here come from the builds named in each row (mostly Dell AX-760, iDRAC 7.30, maintenance image 10.2610.0.3063, `Microsoft.AzureStackHCI` 2026-10-01). Re-check against the Microsoft Learn page linked in a row before relying on it for another build.
 
@@ -75,7 +75,7 @@ The Network stage does **not** use the Configurator service. After the OS instal
 
 | Target | How | Where it is set |
 | --- | --- | --- |
-| Azure | The operator's own Az PowerShell context (`Connect-AzAccount`, `Set-AzContext`). Every ARM call goes through `Invoke-AzRestMethod`, or an Az cmdlet, under that context. No token is read, stored or printed. | You sign in before the run. The role assignments the run needs are in [Prerequisites](../prerequisites.md). |
+| Azure | The operator's own Az PowerShell context (`Connect-AzAccount`, `Set-AzContext`). Every ARM call goes through `Invoke-AzRestMethod`, or an Az cmdlet, under that context. No token is read, stored or printed. | You sign in before the run. The role assignments the run needs are in [Prerequisites](../prerequisites/index.md). |
 | Secrets | azurelocal-toolkit's resolver (`scripts/common/secrets/AzlSecret.psm1`, `Get-AzlSecretValue`): the BMC login, and when set, the `edgeuser` password. A `keyvault://` reference is read with `Get-AzKeyVaultSecret` under the same context; `env://`, `file://` and `command://` need no Azure call. | `hardware.bmc.username`, `.password`, `provisioning.simplified.maintenance_password` in the infrastructure file. |
 | BMC | A Redfish session (`POST /redfish/v1/SessionService/Sessions`, then the `X-Auth-Token` header). If the BMC refuses a session, ZTP falls back to HTTP Basic. The session is deleted at the end of each script. | The BMC login (`hardware.bmc`), read through the toolkit's secret resolver. `hardware.bmc.verify_certificate` (default off) controls the certificate check. |
 | Maintenance environment | HTTP Basic as `edgeuser` over TLS, certificate check skipped (the service signs its own certificate). The password is the one the image was built with, otherwise the published default. | `provisioning.simplified.maintenance_password`; port and user name under `provisioning.simplified.maintenance_environment`. See [Appendix B](./configurator-app-api.md#how-ztp-uses-this-service). |
@@ -437,7 +437,7 @@ The service refuses the Arc onboarding configuration in the maintenance environm
 | `HEAD https://aka.ms/aep/installeros/<YYMM>` (no redirects) | A published month redirects to a blob on a Microsoft download host; an unpublished month redirects to a search page and is ignored. "Latest" is the highest published train whose month is 01 to 12 and not after the current month. | **Used by ZTP** (`Get-ZtpBootstrapIso.ps1`). |
 | `GET` on the download URL with `Range` | Downloads the maintenance zip with resume, then checks the zip, extracts `provision-os.iso` and checks the ISO 9660 signature. | **Used by ZTP**. Only `https` on a Microsoft download host is accepted, checked again after redirects. |
 
-Microsoft publishes no hash for this download. ZTP records the first good download in a trust-on-first-use manifest and refuses a later download of the same version whose hash differs. See [Bootstrap media](../bootstrap-media.md).
+Microsoft publishes no hash for this download. ZTP records the first good download in a trust-on-first-use manifest and refuses a later download of the same version whose hash differs. See [Bootstrap media](../concepts/bootstrap-media.md).
 
 ## What is possible, in one view
 

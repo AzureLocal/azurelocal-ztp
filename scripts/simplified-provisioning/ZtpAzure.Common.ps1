@@ -453,7 +453,7 @@ function ConvertTo-ZtpNetworkSetting {
 function Get-ZtpManagementMode {
     <#
     .SYNOPSIS
-    The management address mode of a node (docs/prerequisites.md, "Management address modes"), from the ip_assignment of
+    The management address mode of a node (docs/prerequisites/index.md, "Management address modes"), from the ip_assignment of
     the management port (the port with role management, found by its MAC; any make or slot) and -ManagementDhcp: does the
     management port take DHCP while the machine is provisioned? Invoke-ZtpEnvironment.ps1 writes it as management_dhcp:
     true when the management port also has role provisioning (or the file lists no ports) and

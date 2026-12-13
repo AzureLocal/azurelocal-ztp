@@ -61,11 +61,11 @@ OS configuration (azurelocal-toolkit [Phase 03 OS Configuration](https://azurelo
 | `nodes[].name` | Yes | Text, unique | Host name, edge machine name, image name (`ztp-usb-<name>.img`). `-Node` takes these names. |
 | `nodes[].serial_number` | Yes | Text | The machine's serial number. Maps each voucher (`\vouchers\<serial>\`) to its node. |
 | `nodes[].bmc.ip_address` | Yes | IPv4 | The BMC address. Redfish target, and the only source allowed to reach the SMB share. The BMC login is `hardware.bmc`; a node's own `bmc.username` and `password` must be the same. |
-| `nodes[].arc_machine_name` | Optional | 1-54 letters, digits, `-`, `_`, `.`; not ending in `.` | Name of the node's Arc machine. Default: `nodes[].arc_resource_name`, else the node's `name`. In live runs the service replaced it at claim time; the handoff records the name Azure used. See [Arc machine names](troubleshooting.md#arc-machine-names). |
+| `nodes[].arc_machine_name` | Optional | 1-54 letters, digits, `-`, `_`, `.`; not ending in `.` | Name of the node's Arc machine. Default: `nodes[].arc_resource_name`, else the node's `name`. In live runs the service replaced it at claim time; the handoff records the name Azure used. See [Arc machine names](../troubleshooting/index.md#arc-machine-names). |
 | `nodes[].network_adapters[]` | Yes (or `nodes[].management`) | List of ports: `name`, `mac_address`, `slot`, `model`, `roles`, `ip_assignment`, `ip_address`, `vlan_mode`, `vlan_id` | The machine's ports. ZTP reads the **management port**: the one entry with role `management` and an `ip_assignment` other than `none`. Every port goes to the node list for the handoff, and `slot` feeds the BIOS plan. ZTP doesn't configure the others. |
 | Management port `mac_address` | Yes | `AA:BB:CC:DD:EE:FF` or `AA-BB-CC-DD-EE-FF` | The Device stage finds the maintenance environment's adapter by it (and, without a maintenance address, finds the node itself by it); the Network stage finds the edge machine's network adapter by it. Separators and case don't matter. The provisioned OS names its ports `Port0` to `Port6`, so OS configuration must find the port by this MAC too. |
-| Management port `ip_address` | With `static` | IPv4, inside `networking.management.subnet` | The node's management address. How it gets there depends on `ip_assignment` and `networking.management.static_method`. See [The site's network setting](#the-sites-network-setting). |
-| Management port `ip_assignment` | Yes | `static`, `dhcp_reservation`, `dhcp` or `preconfigured` | How the management address is set ([Management address modes](prerequisites.md#management-address-modes)). `dhcp_reservation` (Mode A, recommended): the port stays on DHCP and the DHCP server reserves `ip_address` for the MAC; the Network stage verifies it. `static` (Mode B or C): ZTP sets `ip_address`, the mask, gateway and DNS on the port before the install; the install resets the port, the Network stage records it as left to OS configuration, and OS configuration sets it again by MAC. Mode B when the port also has role `provisioning` and `provisioning_network` is `dhcp`, else Mode C. `dhcp`: no reservation, so the address can change; reported only. `preconfigured`: ZTP doesn't change the port. |
+| Management port `ip_address` | With `static` | IPv4, inside `networking.management.subnet` | The node's management address. How it gets there depends on `ip_assignment` and `networking.management.static_method`. See [The site's network setting](#the-site-s-network-setting). |
+| Management port `ip_assignment` | Yes | `static`, `dhcp_reservation`, `dhcp` or `preconfigured` | How the management address is set ([Management address modes](../prerequisites/index.md#management-address-modes)). `dhcp_reservation` (Mode A, recommended): the port stays on DHCP and the DHCP server reserves `ip_address` for the MAC; the Network stage verifies it. `static` (Mode B or C): ZTP sets `ip_address`, the mask, gateway and DNS on the port before the install; the install resets the port, the Network stage records it as left to OS configuration, and OS configuration sets it again by MAC. Mode B when the port also has role `provisioning` and `provisioning_network` is `dhcp`, else Mode C. `dhcp`: no reservation, so the address can change; reported only. `preconfigured`: ZTP doesn't change the port. |
 | Management port `name` | Optional | Text | Sent with `static_method: site`. Leave it as the toolkit writes it; the MAC is enough. |
 | Management port `vlan_mode`, `vlan_id` | Optional | `access` or `tagged`; 0-4094 | The VLAN the host tags when `networking.management.vlan_id` isn't set (0 for `access`). |
 | `nodes[].management.ip_address`, `.mac_address`, `.adapter_name` | Instead of `network_adapters` | As above | The schema 5.0 form: one management port. Its mode is `networking.management.ip_assignment` (default `static`). |
@@ -104,14 +104,14 @@ The plan prints the setting, for example `Site network: Automatic.` with `device
 
 #### The Device stage
 
-The maintenance environment runs the Configurator App's REST service, and the Device stage (`Set-ZtpDeviceConfiguration.ps1`, between Vouchers and Azure) uses it to put the static address on the port with the management MAC before the claim, as the Configurator App would. It needs TCP 20001 from this server to the maintenance environment. The operations, how ZTP signs in and what is not possible are in [Appendix B](appendix/configurator-app-api.md#how-ztp-uses-this-service).
+The maintenance environment runs the Configurator App's REST service, and the Device stage (`Set-ZtpDeviceConfiguration.ps1`, between Vouchers and Azure) uses it to put the static address on the port with the management MAC before the claim, as the Configurator App would. It needs TCP 20001 from this server to the maintenance environment. The operations, how ZTP signs in and what is not possible are in [Appendix B](../appendix/configurator-app-api.md#how-ztp-uses-this-service).
 
 | | |
 | --- | --- |
 | Service | `https://<maintenance address>:20001/BootstrapOobeService/<Operation>`: CoreWCF WebHttp, JSON, property names in PascalCase. |
 | Finding it | The node's maintenance address when it has one. Otherwise a scan of `provisioning_dhcp_range` (default: the management subnet) on TCP 20001; the node is the answer whose `GetNetworkAdapters` lists its management MAC. The maintenance environment takes a lease on every port, so it can answer on several addresses; one not on the management port is preferred. The event log records `MaintenanceEnvironmentFound`. |
 | Sign-in | HTTP Basic as `edgeuser` (`provisioning.simplified.maintenance_environment.username`), with the password of `provisioning.simplified.maintenance_password` when it's set (the Media stage builds it into each image), otherwise the maintenance environment's default `Password1`. |
-| Certificate | Self-signed by the maintenance environment, with nothing to check it against, so these calls skip the certificate check. No other call in ZTP does. The password therefore goes to every host that answers on TCP 20001 in the scan range: scan only an isolated provisioning network and keep the range to the DHCP pool ([Prerequisites](prerequisites.md#network)). |
+| Certificate | Self-signed by the maintenance environment, with nothing to check it against, so these calls skip the certificate check. No other call in ZTP does. The password therefore goes to every host that answers on TCP 20001 in the scan range: scan only an isolated provisioning network and keep the range to the DHCP pool ([Prerequisites](../prerequisites/index.md#network)). |
 | Read-back | A read of the adapters counts as this node's only when it lists the management MAC. A response without the MAC (another device on that address) is ignored, and the configuration status is read only from an address that passed that check. |
 | Known limit | If another port of the same machine already holds the target static address, the node stops with a message naming the port, its MAC and the address, and nothing is sent. Free the address on that port, or correct the management port's `ip_address` or `mac_address`. |
 | Checks before any request | Two nodes with the same static address, or a static address inside `provisioning_dhcp_range` (the pool would lease it to another device), fail the file check and the Device stage. |
@@ -124,7 +124,7 @@ For each static node:
 
 `dhcp` and `preconfigured` nodes are only reported, and only when they have a maintenance address; they aren't scanned for. Each change goes to `<evidence_path>\device-changes.jsonl`, and its progress to the event log with stage `Device`. The plan (without `-Execute`) prints the request it would send. To run it again: `-From Device`.
 
-The OS install then resets every port to DHCP: the maintenance environment's network settings don't carry into the OS (verified live, Dell AX-760, build 2610, 2026-11-07). So after ZTP the management port has a DHCP address (Mode B) or none (Mode C), and OS configuration sets the static again by MAC. See [Management address modes](prerequisites.md#management-address-modes).
+The OS install then resets every port to DHCP: the maintenance environment's network settings don't carry into the OS (verified live, Dell AX-760, build 2610, 2026-11-07). So after ZTP the management port has a DHCP address (Mode B) or none (Mode C), and OS configuration sets the static again by MAC. See [Management address modes](../prerequisites/index.md#management-address-modes).
 
 #### The Network stage
 
@@ -174,7 +174,7 @@ nodes:
 
 #### BIOS settings
 
-ZTP derives the two BIOS actions most machines need from the inventory, so nobody has to write a vendor's attribute names: a SAN adapter's slot (`nodes[].san.hbas[].slot`) is turned off for the install, and the embedded NICs are enabled when a management or provisioning port is in slot `Embedded`. The mapping is in `config/oem/<vendor>.json` (Dell today). See [Hardware-aware BIOS actions](infrastructure-schema-5.md#hardware-aware-bios-actions-schema-54). The raw maps are explicit overrides and always win:
+ZTP derives the two BIOS actions most machines need from the inventory, so nobody has to write a vendor's attribute names: a SAN adapter's slot (`nodes[].san.hbas[].slot`) is turned off for the install, and the embedded NICs are enabled when a management or provisioning port is in slot `Embedded`. The mapping is in `config/oem/<vendor>.json` (Dell today). See [Hardware-aware BIOS actions](./infrastructure-schema-5.md#hardware-aware-bios-actions-schema-5-4). The raw maps are explicit overrides and always win:
 
 ```yaml
 hardware:
@@ -215,7 +215,7 @@ The Restore stage (`Restore-ZtpBios.ps1`, between Network and Handoff) undoes `b
 | `site.name` | Yes | Text | Display name of the `Microsoft.Edge` site. |
 | `site.time_zone` | Yes | Text, for example `Central Standard Time` | Site time zone. |
 | `provisioning.simplified.site_name` | Yes | Text | Resource name of the `Microsoft.Edge` site. Also names the ARM deployment `ztp-<site_name>` and the default run folders. |
-| `provisioning.os_version` | Yes | `latest`, `latest-preview`, or a validated solution recipe version (`12.YYMM.x.y`) | The OS the machines install. Pin a version. `Get-ZtpOsImage.ps1` lists the catalog. The handoff records the build actually installed. See [Pin the OS version](operator-guide.md#pin-the-os-version). |
+| `provisioning.os_version` | Yes | `latest`, `latest-preview`, or a validated solution recipe version (`12.YYMM.x.y`) | The OS the machines install. Pin a version. `Get-ZtpOsImage.ps1` lists the catalog. The handoff records the build actually installed. See [Pin the OS version](../runbook/operator-guide.md#pin-the-os-version). |
 | `provisioning.simplified.maintenance_iso` | Yes | `latest`, a train (`2610`), a build, or a Microsoft download URL | The maintenance ISO. `latest` takes the newest published general-availability train. |
 | `tags` | Optional | Mapping | Tags on the site configuration and the edge machines. The resource group gets them only if the run creates it. Learn: a policy that *requires* tags isn't supported ([troubleshooting](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#when-you-provision-new-machines-you-receive-an-internal-server-error)). |
 
@@ -278,11 +278,11 @@ A run downloads and writes a lot: the maintenance ISO, one USB image per node (a
 | `provisioning.simplified.media_path` | Optional | Full path, outside any git working tree | Downloads and run data: `bootstrap\`, `ztp-virtual-usb\`, `vouchers\` and `ztp-state\`. Default: `%ProgramData%\AzureLocalZtp\<site_name>\media`. `-MediaPath` overrides it. |
 | `provisioning.simplified.evidence_path` | Optional | Full path, outside any git working tree | Evidence: `ztp-events.jsonl` (the event log Sonar and `Start-ZtpMonitor.ps1` follow), `bios-changes.jsonl`, `device-changes.jsonl`, `network-changes.jsonl`, and a transcript for each `-Execute` run. Default: `%ProgramData%\AzureLocalZtp\<site_name>\evidence`. `-EvidencePath` overrides it. |
 
-The run creates both folders when they're missing. It refuses a folder inside a git working tree, whether it came from the file, from the parameter or from the default, before it writes anything (`Resolve-ZtpDataPath`). Keep the folders where they last: a rerun skips the stages the state file records as completed, and resuming (`-From`) reads the state and vouchers there. See [Paths](prerequisites.md#paths).
+The run creates both folders when they're missing. It refuses a folder inside a git working tree, whether it came from the file, from the parameter or from the default, before it writes anything (`Resolve-ZtpDataPath`). Keep the folders where they last: a rerun skips the stages the state file records as completed, and resuming (`-From`) reads the state and vouchers there. See [Paths](../prerequisites/index.md#paths).
 
 ### Settings with a default
 
-Every other choice ZTP makes is a key of `provisioning.simplified`. Each default is what ZTP did before the key existed. [The variables audit](variables-audit.md) lists every action and threshold with the key that controls it.
+Every other choice ZTP makes is a key of `provisioning.simplified`. Each default is what ZTP did before the key existed. [The variables audit](./variables-audit.md) lists every action and threshold with the key that controls it.
 
 | Key | Default | Used for |
 | --- | --- | --- |

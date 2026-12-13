@@ -2,7 +2,7 @@
 
 > How to run zero-touch provisioning from Azure DevOps, GitHub Actions or GitLab CI: the runner, the identity, secrets, run time, approval and resume.
 
-A pipeline runs the same entry point as an operator: `Invoke-ZtpEnvironment.ps1 -InfrastructureFile <file>`, first as a plan, then with `-Execute`. Read the [Operator guide](operator-guide.md) first. Every prerequisite there applies to the runner.
+A pipeline runs the same entry point as an operator: `Invoke-ZtpEnvironment.ps1 -InfrastructureFile <file>`, first as a plan, then with `-Execute`. Read the [Operator guide](./operator-guide.md) first. Every prerequisite there applies to the runner.
 
 Example pipelines are in [`examples/pipelines/`](https://github.com/AzureLocal/azurelocal-ztp/tree/main/examples/pipelines):
 
@@ -27,14 +27,14 @@ Microsoft-hosted and Linux runners can't run this. The runner must be a **self-h
 
 Set the runner up once:
 
-- PowerShell 7, the Az modules, `powershell-yaml`, and the Azure CLI with Bicep. See [Management host](operator-guide.md#management-host).
+- PowerShell 7, the Az modules, `powershell-yaml`, and the Azure CLI with Bicep. See [Management host](./operator-guide.md#management-host).
 - Give it a dedicated label or capability (the examples use `ztp`) so that every job of a run lands on it.
 - Don't let a workspace clean delete the parent of the checkout. In Azure DevOps, don't set `workspace: clean: all`. In GitLab, pin the clone path (see the GitLab example).
 - Put the infrastructure file on the runner, or check it out from a private repository. The last stage calls the azurelocal-toolkit, so check it out on the runner too (`AZL_TOOLKIT_ROOT`, or a clone next to this repository), and the SBE package must be on a share the runner can read. The infrastructure file has no secrets, but it has your addresses and IDs; keep it out of this public repository.
 
 ## Identity
 
-The run needs one Azure identity with the roles in [Azure prerequisites](operator-guide.md#azure):
+The run needs one Azure identity with the roles in [Azure prerequisites](./operator-guide.md#azure):
 
 - Owner, or Contributor and Role Based Access Control Administrator, on the cluster resource group.
 - Key Vault Secrets User on each vault a `keyvault://` reference of the infrastructure file names.
@@ -46,7 +46,7 @@ Set `azure.hci_resource_provider_object_id` in the infrastructure file. Otherwis
 
 | Option | How | Notes |
 | --- | --- | --- |
-| **Managed identity on the runner host** (recommended) | Pass `-UseManagedIdentity`. The script runs `Connect-AzAccount -Identity`. A host with several managed identities passes `-ManagedIdentityId <client ID or resource ID>` (`ManagedIdentityId = '<client ID>'` in the examples' parameter table) to pick the user-assigned one. It works only in the tenant of the host's subscription: a managed identity belongs to one tenant, so a runner in another tenant than the cluster needs a service principal. The roles are the same for every route: [one identity, three routes](prerequisites.md#one-identity-three-routes). | Works when the runner is an Azure VM or an Azure Arc-enabled server. On an Arc-enabled Windows server, the account running the job must be in local Administrators or in **Hybrid agent extension applications** to get a token ([Learn: managed identity on Arc-enabled servers](https://learn.microsoft.com/azure/azure-arc/servers/managed-identity-authentication#prerequisites)). No secret to store or rotate, and the token is renewed for the whole run. |
+| **Managed identity on the runner host** (recommended) | Pass `-UseManagedIdentity`. The script runs `Connect-AzAccount -Identity`. A host with several managed identities passes `-ManagedIdentityId <client ID or resource ID>` (`ManagedIdentityId = '<client ID>'` in the examples' parameter table) to pick the user-assigned one. It works only in the tenant of the host's subscription: a managed identity belongs to one tenant, so a runner in another tenant than the cluster needs a service principal. The roles are the same for every route: [one identity, three routes](../prerequisites/index.md#one-identity-three-routes). | Works when the runner is an Azure VM or an Azure Arc-enabled server. On an Arc-enabled Windows server, the account running the job must be in local Administrators or in **Hybrid agent extension applications** to get a token ([Learn: managed identity on Arc-enabled servers](https://learn.microsoft.com/azure/azure-arc/servers/managed-identity-authentication#prerequisites)). No secret to store or rotate, and the token is renewed for the whole run. |
 | **Service principal** | Sign in with `Connect-AzAccount -ServicePrincipal` in the **same PowerShell session**, before you call the script without `-UseManagedIdentity`. Prefer a certificate in the runner's certificate store. | With workload identity federation (OIDC), the platform's token can expire before a 2-hour run ends. Test a full run, or use a managed identity. |
 
 ## Secrets
@@ -65,7 +65,7 @@ Set `azure.hci_resource_provider_object_id` in the infrastructure file. Otherwis
 
 ## Resume
 
-Run the execute job again with the **same node list**. Completed stages are skipped. To run a stage and every later one again, set the `from` input (`-From <Stage>`): `Resolve`, `Media`, `Boot`, `Bootstrap`, `Vouchers`, `Device`, `Azure`, `Ready`, `Network`, `Restore` or `Handoff`. See [Resume a stopped run](operator-guide.md#resume-a-stopped-run) for which stage to pick, and for the extra step before you rerun `Boot` on a node that's already claimed.
+Run the execute job again with the **same node list**. Completed stages are skipped. To run a stage and every later one again, set the `from` input (`-From <Stage>`): `Resolve`, `Media`, `Boot`, `Bootstrap`, `Vouchers`, `Device`, `Azure`, `Ready`, `Network`, `Restore` or `Handoff`. See [Resume a stopped run](./operator-guide.md#resume-a-stopped-run) for which stage to pick, and for the extra step before you rerun `Boot` on a node that's already claimed.
 
 Re-running the execute job asks for the approval again. That's intended: it can reinstall machines.
 

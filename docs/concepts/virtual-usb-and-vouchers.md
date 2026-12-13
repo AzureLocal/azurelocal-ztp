@@ -2,7 +2,7 @@
 
 > Boot every node into the Azure Local maintenance environment from a per-node virtual USB image over the BMC, then read each node's ownership voucher straight out of that image. No USB stick, no one in the rack.
 
-This page covers the media half of simplified machine provisioning: **build the images, boot the nodes, collect the vouchers**. The Azure half (claiming the vouchers, provisioning, waiting for ready) is in [Azure provisioning from vouchers](azure-provisioning-vouchers.md).
+This page covers the media half of simplified machine provisioning: **build the images, boot the nodes, collect the vouchers**. The Azure half (claiming the vouchers, provisioning, waiting for ready) is in [Azure provisioning from vouchers](./azure-provisioning.md).
 
 All scripts live in `scripts/simplified-provisioning/`. Every script is a plan by default and changes nothing until you pass `-Execute`.
 
@@ -12,17 +12,17 @@ All scripts live in `scripts/simplified-provisioning/`. Every script is a plan b
 |------|-------|
 | Booting the maintenance environment `10.2610.0.3063` from a raw `.img` on the BMC **USB-stick (RemovableDisk) slot** | **Proven on Dell AX-760 / iDRAC 7.30**, two nodes in parallel. |
 | Pure-PowerShell image writer (GPT, one FAT32 partition labelled `CDROM`) and the matching reader | Proven on hardware, and by the Pester suite with synthetic media. |
-| Read-write mount, one-time boot, reset, eject | **Proven on Dell AX-760 / iDRAC 7.30**, with the iDRAC 7.30 handling described in [iDRAC quirks](troubleshooting.md#idrac-quirks). |
+| Read-write mount, one-time boot, reset, eject | **Proven on Dell AX-760 / iDRAC 7.30**, with the iDRAC 7.30 handling described in [iDRAC quirks](../troubleshooting/index.md#idrac-quirks). |
 | The maintenance environment **writing the voucher back** into the read-write image | **Proven on Dell AX-760 / iDRAC 7.30.** The Configurator App fallback below is still there. |
 | Booting the same content as an **ISO on the iDRAC CD slot** | **Failed** (`sr0` medium errors). Use the USB-stick slot image. |
 
-To run all of this as part of the whole flow, use the [Operator guide](operator-guide.md). This page explains the mechanism and how to call the scripts one at a time.
+To run all of this as part of the whole flow, use the [Operator guide](../runbook/operator-guide.md). This page explains the mechanism and how to call the scripts one at a time.
 
 ## How it works
 
 1. `New-ZtpVirtualUsbImage.ps1` writes one raw disk image per node. It copies the contents of the maintenance ISO onto a GPT disk with **one FAT32 partition labelled `CDROM`**, the same layout Microsoft's `usb_prep.exe` produces. Optionally it adds the `edgeuser` password hash.
 2. `Publish-MaintenanceIso.ps1 -ReadWrite` shares the image folder over SMB to one generated account (password only in memory), open only to your BMC addresses on TCP 445.
-3. `Mount-ZtpVirtualUsb.ps1` inserts each node's image on the BMC USB-stick slot over CIFS, writable, and **reads back** that the image is attached. It sets a **one-time boot** to that slot and, with `-Restart`, power-cycles the node. Then it watches the BMC log for 10 minutes and fails if the installed OS boots instead. On iDRAC 7.30, writable means the manager attribute `RFS.<n>.WriteProtected = Read Write` (`-RfsWriteAttribute`), and the one-time boot is `Once/Floppy`, because the USB-stick slot boots as virtual floppy (`vFDD`) on that firmware. See [iDRAC quirks](troubleshooting.md#idrac-quirks).
+3. `Mount-ZtpVirtualUsb.ps1` inserts each node's image on the BMC USB-stick slot over CIFS, writable, and **reads back** that the image is attached. It sets a **one-time boot** to that slot and, with `-Restart`, power-cycles the node. Then it watches the BMC log for 10 minutes and fails if the installed OS boots instead. On iDRAC 7.30, writable means the manager attribute `RFS.<n>.WriteProtected = Read Write` (`-RfsWriteAttribute`), and the one-time boot is `Once/Floppy`, because the USB-stick slot boots as virtual floppy (`vFDD`) on that firmware. See [iDRAC quirks](../troubleshooting/index.md#idrac-quirks).
 4. The maintenance environment installs itself (about 20 to 30 minutes) and writes the voucher back to the one writable USB drive it finds, under `\vouchers\<serial>\`.
 5. `Wait-ZtpVoucher.ps1` polls the image, ejects the media, reads the image exclusively with `Read-ZtpVoucherFromImage.ps1` and writes `<serial>.pem` per node.
 
@@ -58,7 +58,7 @@ The same shape works as `-Nodes @([pscustomobject]@{ name = 'node-01'; service_t
 
 ## All stages with one command
 
-The orchestrator runs these steps as its Boot, Bootstrap and Vouchers stages, together with the Device, Azure, Ready, Network, Restore and Handoff stages, and checks each result before the next. Use the [Operator guide](operator-guide.md) for the whole flow from an infrastructure file, or the [Orchestrator reference](automated-bootstrap.md) to drive the orchestrator directly. For the Configurator App fallback, rerun the Vouchers stage with `-VoucherFolder`.
+The orchestrator runs these steps as its Boot, Bootstrap and Vouchers stages, together with the Device, Azure, Ready, Network, Restore and Handoff stages, and checks each result before the next. Use the [Operator guide](../runbook/operator-guide.md) for the whole flow from an infrastructure file, or the [Orchestrator reference](../reference/orchestrator.md) to drive the orchestrator directly. For the Configurator App fallback, rerun the Vouchers stage with `-VoucherFolder`.
 
 ## Step by step
 
@@ -159,7 +159,7 @@ To read images you already have, use `Read-ZtpVoucherFromImage.ps1` directly (`-
 
 ## Script reference
 
-Every Redfish call these scripts make is in [Appendix A: API reference](appendix/api-reference.md#redfish-on-the-bmc).
+Every Redfish call these scripts make is in [Appendix A: API reference](../appendix/api-reference.md#redfish-on-the-bmc).
 
 | Script | Purpose |
 |--------|---------|
@@ -175,4 +175,4 @@ Use `Get-Help ./scripts/simplified-provisioning/<script>.ps1 -Full` for every pa
 
 ## Next steps
 
-Continue with [Azure provisioning from vouchers](azure-provisioning-vouchers.md). After the machines are ready to cluster, the Network, Restore and Handoff stages finish ZTP; see [Design and architecture](architecture.md#stages-and-gates). OS configuration comes next, before Validate and Deploy; see [Where ZTP ends](architecture.md#where-ztp-ends). Cluster deployment is outside this repository.
+Continue with [Azure provisioning from vouchers](./azure-provisioning.md). After the machines are ready to cluster, the Network, Restore and Handoff stages finish ZTP; see [Design and architecture](./architecture.md#stages-and-gates). OS configuration comes next, before Validate and Deploy; see [Where ZTP ends](./architecture.md#where-ztp-ends). Cluster deployment is outside this repository.

@@ -35,7 +35,7 @@ BMC account (required with -Execute when something is restored).
 .PARAMETER ConfirmNotClustered
 Confirms the nodes carry no cluster to keep: applying the BIOS restarts them. This is an assertion, not a check: the repository
 has no cluster-membership check to enforce it with (nothing in ZTP clusters hardware, and the Boot stage does not test for a
-cluster either), so the precondition is documented in docs/automated-bootstrap.md. The nodes restart at the same time on purpose:
+cluster either), so the precondition is documented in docs/reference/orchestrator.md. The nodes restart at the same time on purpose:
 that is only safe before a cluster exists.
 .PARAMETER SkipCertificateCheck
 Accept the BMC's self-signed certificate.

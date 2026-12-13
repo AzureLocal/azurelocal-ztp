@@ -19,6 +19,7 @@ Unless a row cites Learn, the behavior below was **proven on Dell AX-760 / iDRAC
 | The Arc machine has a device ID for a name | [Arc machine names](#arc-machine-names) |
 | An unexpected adapter with a `169.254.0.x` address | [The Remote NDIS adapter](#the-remote-ndis-adapter) |
 | Validate complains about inbox drivers or several default gateways (or about an empty `C:\SBE`, when the last stage was skipped or `hardware.sbe.delivery` is `skip`) | [Node state after the OS install](#node-state-after-the-os-install) |
+| The last stage (Sbe) stops, is `Skipped`, or a port keeps the inbox driver | [The SBE and drivers stage](#the-sbe-and-drivers-stage) |
 | `Note: <key> ignored: the SBE comes from hardware.sbe of the infrastructure file.` | [SBE settings are ignored](#sbe-settings-are-ignored) |
 | Deploy fails with `ParentResourceNotFound` | [Deploy on build 2690](#deploy-fails-with-parentresourcenotfound-on-build-2690) |
 | A job that's running again still carries an error | [Stale error after a resubmit](#stale-error-after-a-resubmit) |
@@ -88,7 +89,7 @@ Four BMC tools help when that isn't enough. Each takes `-InfrastructureFile` and
 node-01: no maintenance environment with the management MAC 00:00:5e:00:53:11 answers on TCP 20001 in 192.0.2.1-192.0.2.254 within 30 minutes (30 scan(s)). Check that the node booted the maintenance environment, that this host reaches that network on TCP 20001, and the MAC; or set maintenance_address (or network_intents.management.provisioning_dhcp_range).
 ```
 
-**How the scan works.** It probes every address of `networking.management.provisioning_dhcp_range` (without it, the management subnet) on TCP 20001, all at once. Each address that answers is asked `GET GetNetworkAdapters`, and the node is the one that lists its management MAC. It scans again every poll interval (60 seconds from the entry point) until the stage's 30 minutes pass. Each port of the maintenance environment takes a DHCP lease, so a node can answer on several addresses. The scan was verified live on a Dell AX-760 with DHCP from a firewall and no reservation. The calls and what the service refuses are in [Appendix B](appendix/configurator-app-api.md#how-ztp-uses-this-service).
+**How the scan works.** It probes every address of `networking.management.provisioning_dhcp_range` (without it, the management subnet) on TCP 20001, all at once. Each address that answers is asked `GET GetNetworkAdapters`, and the node is the one that lists its management MAC. It scans again every poll interval (60 seconds from the entry point) until the stage's 30 minutes pass. Each port of the maintenance environment takes a DHCP lease, so a node can answer on several addresses. The scan was verified live on a Dell AX-760 with DHCP from a firewall and no reservation. The calls and what the service refuses are in [Appendix B](../appendix/configurator-app-api.md#how-ztp-uses-this-service).
 
 **What to check.**
 
@@ -110,11 +111,11 @@ If you know the address, set `nodes[].maintenance_address` and the stage goes th
 
 **What the run does.** Two stages, one before the OS install and one after it.
 
-The Device stage, before the claim, sets the address the way the Configurator App does: through the maintenance environment's REST service (`https://<maintenance_address>:20001/BootstrapOobeService`), `SetArcBootstrapDeviceConfiguration` for the adapter with the management MAC. A node without `maintenance_address` is found by the scan above. With `static_method: device` (the default), the site's network setting is `Automatic` and the claim carries no `Manual` adapter, so the OS install has no static address to misplace. The request and the status response were verified live. See [The Device stage](environment-file.md#the-device-stage) and [Appendix B](appendix/configurator-app-api.md#how-ztp-uses-this-service).
+The Device stage, before the claim, sets the address the way the Configurator App does: through the maintenance environment's REST service (`https://<maintenance_address>:20001/BootstrapOobeService`), `SetArcBootstrapDeviceConfiguration` for the adapter with the management MAC. A node without `maintenance_address` is found by the scan above. With `static_method: device` (the default), the site's network setting is `Automatic` and the claim carries no `Manual` adapter, so the OS install has no static address to misplace. The request and the status response were verified live. See [The Device stage](../reference/environment-file.md#the-device-stage) and [Appendix B](../appendix/configurator-app-api.md#how-ztp-uses-this-service).
 
 `static_method: site` is the old path, for environments without the Device stage: the site is `Manual` and the claim carries a `Manual` adapter by MAC, so the install puts the address on the first ready port.
 
-**Then the OS install resets every port to DHCP.** The maintenance environment's network settings don't carry into the OS (verified live, Dell AX-760, build 2610, 2026-11-07). So in Modes B and C the management port has a DHCP address (B) or none (C) when ZTP finishes, whatever the Device stage set. OS configuration sets the static by MAC: the toolkit's `Set-AzureLocalNodeConfiguration.ps1`, Network step, over Arc Run Command. Mode A (a DHCP reservation per management MAC) needs nothing set. See [Management address modes](prerequisites.md#management-address-modes).
+**Then the OS install resets every port to DHCP.** The maintenance environment's network settings don't carry into the OS (verified live, Dell AX-760, build 2610, 2026-11-07). So in Modes B and C the management port has a DHCP address (B) or none (C) when ZTP finishes, whatever the Device stage set. OS configuration sets the static by MAC: the toolkit's `Set-AzureLocalNodeConfiguration.ps1`, Network step, over Arc Run Command. Mode A (a DHCP reservation per management MAC) needs nothing set. See [Management address modes](../prerequisites/index.md#management-address-modes).
 
 The Network stage, after Ready, only verifies. `GET .../edgeMachines/<node>/networkAdapters` (api-version 2026-10-01) lists the adapters; `properties.reportedProperties.macAddress` (12 hex digits, no separators, lower case on the live run) finds the management port, separators and case aside. No match stops the stage and lists the MACs found. Otherwise the node's result, with a reason naming the mode, the port, its MAC, what it has and what the file expects, goes to the handoff as `managementAddressVerified` and `managementAddressReason`. A static address the install reset is recorded as `Deferred` (event `ManagementAddressDeferredToOsConfiguration`), not as a failure.
 
@@ -167,7 +168,7 @@ In Modes B and C an unverified static node is the normal result, not a failure: 
 
 Learn's portal steps say to "Provide the machine name as the Azure Arc resource name" ([Learn: provision machines](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#step-3-provision-machines-from-azure)). On these runs the service named the Arc machine by device ID anyway.
 
-**What to do.** Use each node's `arcMachineResourceId` from the handoff for the cluster deployment, never the host name. The handoff reads it from the edge machine after Ready. See [What to hand to the cluster deployment](operator-guide.md#what-to-hand-to-the-cluster-deployment).
+**What to do.** Use each node's `arcMachineResourceId` from the handoff for the cluster deployment, never the host name. The handoff reads it from the edge machine after Ready. See [What to hand to the cluster deployment](../runbook/operator-guide.md#what-to-hand-to-the-cluster-deployment).
 
 ## The Remote NDIS adapter
 
@@ -182,6 +183,23 @@ Learn's portal steps say to "Provide the machine name as the Azure Arc resource 
 **Why it matters.** Learn: "Inbox drivers are not supported for use with Azure Local" ([host network requirements](https://learn.microsoft.com/azure/azure-local/concepts/host-network-requirements#driver-requirements)). Cloud deployment validation fails if it finds more than one physical adapter with a default gateway ([decision 8](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations#decision-8-determine-management-ips-and-infrastructure-network)). Learn says to install the OEM's drivers and put the SBE in `C:\SBE` before deployment ([install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os#install-drivers-and-firmware)). Dell says its SBE can't install drivers or firmware during deployment, so they're installed before it.
 
 **What to do.** This is expected: ZTP's early stages end at the Handoff; the SBE package and network drivers come from the last stage (through the toolkit), and the OS configuration `Sbe` step checks the node and copies the package only if it is missing. ZTP doesn't turn DHCP off on the other NICs, set DNS and time, or create the deployment admin. Do those in OS configuration, before Validate: [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). The tasks that cover the network are [Task 04 Disable DHCP on all adapters](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-04-disable-dhcp-on-management-adapter), [Task 05 DNS](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-05-configure-dns-servers), [Task 07 NTP](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-07-configure-time-synchronization-ntp), [Task 09 Disable unused adapters](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-09-disable-unused-network-adapters), the [Task 15 combined script](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-15-complete-combined-script-all-steps) and [Task 16 Verification](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-16-phase03-verification). Find the NICs by MAC: the port names don't match the hardware.
+
+## The SBE and drivers stage
+
+Full description: [Stage reference: SBE and network drivers](../reference/stages/sbe-and-drivers.md).
+
+| What you see | What it means and what to do |
+| --- | --- |
+| `The azurelocal-toolkit isn't found under <path>` (exit code 2) | The stage needs a toolkit clone. Set `AZL_TOOLKIT_ROOT` or clone `azurelocal-toolkit` beside ZTP ([Toolkit dependency](../prerequisites/toolkit.md)), then `-From Sbe`. |
+| The stage is `Skipped`, with `hardware.sbe.delivery is 'skip'` (or `none`, or another value) | The switch is off on purpose. Remove `delivery`, or set `winrm_copy` or `node_pull`, to turn it on. |
+| The stage is `Skipped`, with `no SBE package is configured` | `hardware.sbe.source_path` (or `bundle_path`) is empty, or `requirement` is `not_applicable` with no explicit `delivery`. |
+| The toolkit reports `Blocked: ... no SBE package was loaded` | A route was asked for but the package could not be read. Set `hardware.sbe.bundle_path` (or `source_path`) to the folder with the three vendor files, and the read account if the share needs one. |
+| The toolkit reports `Blocked: ... node_pull but hardware.sbe.node_pull_url is empty` | Set `hardware.sbe.node_pull_url`, or use `winrm_copy`. |
+| `SBE and drivers: the toolkit's Invoke-AzureLocalOsConfiguration.ps1 (Sbe, Drivers; ...) ended with exit code <n>` | Read the toolkit's report and the output above the message, fix the cause (for `winrm_copy`: the host must reach each node on TCP 5985), and resume with `-From Sbe`. The earlier stages are complete. |
+| A port reports `none in the SBE for PCI\VEN_xxxx&DEV_xxxx`, `The inbox driver stays.` | Not a failure. The SBE carries no network driver for that port's PCI ID, so the node keeps the driver it has. For the OEMs whose toolkit definition has no driver folder (everything except Dell today) every port reports this. Install the OEM's driver for the port by the OEM's steps ([which drivers are installed](../reference/stages/sbe-and-drivers.md#which-network-drivers-are-installed)). |
+| `Get-NetAdapter` shows `DriverProvider` `Microsoft` after the stage | The same: the port had no driver in the SBE. Cloud deployment validation rejects an inbox driver ([Node state after the OS install](#node-state-after-the-os-install)). |
+| The Drivers step says `Decided after the SBE is on the node` in a plan | Expected before the first apply. The package is not on the node yet, so the driver choice is made during the apply. |
+| The node restarted at the end of the stage | A driver install returned `pnputil` 3010. The toolkit restarts the node once, after every other step. |
 
 ## SBE settings are ignored
 
@@ -199,7 +217,7 @@ Learn's portal steps say to "Provide the machine name as the Azure Arc resource 
 
 After a `ProvisionOs` resubmit, Azure keeps the earlier attempt's error in the job's `properties.error`, while the new attempt runs and after it succeeds. A tool that reads that field alone shows the old error as if it were current. Read the job's current `status` and step times, or the console, instead.
 
-The run doesn't read `properties.error`: the Ready stage decides on the job's status, provisioning state and steps. Sonar's `main` counts the error as a failure only while the job itself reports failure; otherwise it files it under the node's `previousErrors` as an earlier attempt. See [Reading what you see](monitoring.md#reading-what-you-see).
+The run doesn't read `properties.error`: the Ready stage decides on the job's status, provisioning state and steps. Sonar's `main` counts the error as a failure only while the job itself reports failure; otherwise it files it under the node's `previousErrors` as an earlier attempt. See [Reading what you see](../runbook/monitoring.md#reading-what-you-see).
 
 ## USB boot loop
 
@@ -207,7 +225,7 @@ The run doesn't read `properties.error`: the Ready stage decides on the job's st
 
 ## TO2 Protocol failed
 
-**What you see.** The Configurator status tree of one node shows `Bootstrap [Failed]` with `TO2 Protocol failed.` at `ArcConfiguration` and `ArcRegistration`, about 20 seconds after the registration started, while the other node registers. The tree and the device log lines are in [Appendix B](appendix/configurator-app-api.md#a-real-tree-a-failed-run).
+**What you see.** The Configurator status tree of one node shows `Bootstrap [Failed]` with `TO2 Protocol failed.` at `ArcConfiguration` and `ArcRegistration`, about 20 seconds after the registration started, while the other node registers. The tree and the device log lines are in [Appendix B](../appendix/configurator-app-api.md#the-status-model).
 
 **What is known.** TO2 is the second half of the machine's call-home to Azure's onboarding service (FIDO Device Onboard). The device log shows the machine exchanged service-info messages until it hit a limit: `TO2MaxServiceInfoTripsException: Exceeded maximum allowed ServiceInfo exchange round trips on the device.`, reported to the server as `TO2_MaxServiceInfoTripsValidationFailure`, then `TO2 Failed, all TO2 Attempts failed with servers.` The status's recommended action is "Contact Microsoft Support." (verified live, 2026-11-07, maintenance image `10.2610.0.3063`).
 

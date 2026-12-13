@@ -1,6 +1,6 @@
 # Configuration
 
-Your environment's values are not here. They are in one master `infrastructure.yml` (azurelocal-toolkit schema 5) that you keep outside this repository and pass to every script with `-InfrastructureFile`. Start from a toolkit template: the [ZTP-only template](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.ztp.example.yml) or the [full template](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.example.yml). How ZTP reads it, key by key: [Master infrastructure.yml (schema 5)](../docs/infrastructure-schema-5.md). The file holds secret references only (`keyvault://<vault>/<secret>` and the toolkit's other forms), never a secret.
+Your environment's values are not here. They are in one master `infrastructure.yml` (azurelocal-toolkit schema 5) that you keep outside this repository and pass to every script with `-InfrastructureFile`. Start from a toolkit template: the [ZTP-only template](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.ztp.example.yml) or the [full template](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.example.yml). How ZTP reads it, key by key: [Master infrastructure.yml (schema 5)](../docs/reference/infrastructure-schema-5.md). The file holds secret references only (`keyvault://<vault>/<secret>` and the toolkit's other forms), never a secret.
 
 This folder holds what the scripts need besides that file:
 

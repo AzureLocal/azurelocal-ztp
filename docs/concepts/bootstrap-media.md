@@ -95,7 +95,7 @@ A retired key in an orchestrator settings file works. The run ignores it and pri
 | `Invoke-ZtpPrepareMedia.ps1 -Execute` builds a 4 GiB GPT/FAT32 `CDROM` image from the downloaded `10.2610` ISO and the read-back check passes (boot loader, `grub.cfg`, `rootfs.img`) | **Verified live** (no hardware) |
 | Booting that image from the iDRAC USB-stick slot | **Proven on Dell AX-760 / iDRAC 7.30** with maintenance image `10.2610.0.3063` |
 | Hash of the maintenance ISO from Microsoft | **None published**; trust on first use |
-| The whole flow, from the ISO to provisioned, Arc-connected nodes | **Proven on Dell AX-760 / iDRAC 7.30**; see [Design and architecture](architecture.md) |
+| The whole flow, from the ISO to provisioned, Arc-connected nodes | **Proven on Dell AX-760 / iDRAC 7.30**; see [Design and architecture](./architecture.md) |
 
 ## Sources
 

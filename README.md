@@ -18,7 +18,7 @@ You supply one infrastructure file, the `infrastructure.yml` of azurelocal-toolk
 
 The stages are Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore and Handoff, then the last stage, SBE and drivers. ZTP uses the azurelocal-toolkit and carries no copy of its code: the toolkit is found under `AZL_TOOLKIT_ROOT`, else in a clone next to this repository. Each stage starts only when the gate before it passes, and a rerun resumes where the last run stopped.
 
-**The result:** each machine is **Provisioned** in Azure and **Arc-connected**, and the handoff says, per node and per port, whether the management port (found by MAC) has the address the infrastructure file gives. With **Mode A** (DHCP plus a reservation, recommended) it does. With a static address (Modes B and C) it doesn't yet: Microsoft's OS install resets every port, and OS configuration sets the static afterwards. The nodes are ready for OS configuration, not yet for Validate. See [Management address modes](docs/prerequisites.md#management-address-modes). See [What's next: OS configuration](#whats-next-os-configuration).
+**The result:** each machine is **Provisioned** in Azure and **Arc-connected**, and the handoff says, per node and per port, whether the management port (found by MAC) has the address the infrastructure file gives. With **Mode A** (DHCP plus a reservation, recommended) it does. With a static address (Modes B and C) it doesn't yet: Microsoft's OS install resets every port, and OS configuration sets the static afterwards. The nodes are ready for OS configuration, not yet for Validate. See [Management address modes](docs/prerequisites/index.md#management-address-modes). See [What's next: OS configuration](#whats-next-os-configuration).
 
 ![Azure Local ZTP flow, from start to handoff](docs/diagrams/ztp-flow-to-handoff.png)
 
@@ -75,7 +75,7 @@ ZTP does not carry SBE code: its last stage calls the toolkit's, and the toolkit
 
 ## Prerequisites at a glance
 
-The full list, with who checks what, is on the [Prerequisites](docs/prerequisites.md) page. It follows [Microsoft Learn, simplified machine provisioning (preview), train 2611](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning).
+The full list, with who checks what, is on the [Prerequisites](docs/prerequisites/index.md) page. It follows [Microsoft Learn, simplified machine provisioning (preview), train 2611](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning).
 
 | Need | Detail |
 | --- | --- |
@@ -87,13 +87,13 @@ The full list, with who checks what, is on the [Prerequisites](docs/prerequisite
 | Permissions | Owner, or Contributor and Role Based Access Control Administrator, on the resource group; Reader on the subscription; Key Vault Secrets User on each vault a `keyvault://` reference names. |
 | Ownership vouchers | One small `.pem` file per machine, named after its serial number. The maintenance environment writes it to `\vouchers\<serial>\`. ZTP reads it back from the node's virtual USB image over the BMC (no USB stick, no one at the machine), checks that it holds the node's serial number, and claims the machine with it. Treat a voucher as a credential: keep the vouchers folder out of git. |
 | Hardware | A BMC with Redfish over HTTPS (TCP 443) and virtual media on the USB-stick slot. Secure Boot and TPM on. Learn's validated list: Dell AX-650 and AX-750, Lenovo ThinkAgile MX650 V3 and V4, HPE ProLiant DL360 Gen11. The flow is proven on Dell AX-760 with iDRAC 7.30 (not on Learn's list). |
-| SBE package | Your hardware vendor's Solution Builder Extension package, downloaded before you start and available on a share the toolkit can read (`hardware.sbe.source_path`). A requirement: it must be ready before ZTP's last stage (the side-load, which calls the toolkit), OS configuration and ARM Validate. You need it to update the cluster, and the toolkit checks it (SB-001 to SB-006). `hardware.sbe.delivery` (`winrm_copy` default, `node_pull`, or `skip` as an explicit opt-out) picks how it reaches the nodes. Vendors differ; see the SBE paragraph above and [Prerequisites](docs/prerequisites.md#the-sbe-package). |
+| SBE package | Your hardware vendor's Solution Builder Extension package, downloaded before you start and available on a share the toolkit can read (`hardware.sbe.source_path`). A requirement: it must be ready before ZTP's last stage (the side-load, which calls the toolkit), OS configuration and ARM Validate. You need it to update the cluster, and the toolkit checks it (SB-001 to SB-006). `hardware.sbe.delivery` (`winrm_copy` default, `node_pull`, or `skip` as an explicit opt-out) picks how it reaches the nodes. Vendors differ; see the SBE paragraph above and [Prerequisites](docs/prerequisites/index.md#the-sbe-package). |
 | Credentials | Only secret references in the file, read by the toolkit's resolver (`keyvault://` by default, or `env://`, `file://`, `command://`): the BMC login, the provisioning admin password (at least 12 characters with lower and upper case, a digit and a special character) and, optionally, the `edgeuser` password of the maintenance environment. The provisioning admin password is a `keyvault://` reference (Azure reads it). The Key Vault uses the Azure RBAC permission model. |
 | Network and ports | Host to each BMC TCP 443; each BMC to the host TCP 445 (SMB); host to the provisioning network TCP 20001; host to the internet TCP 443; the machines to Azure TCP 443 and 80 with no HTTPS inspection. Arc gateway is supported by ZTP (the machines then reach Azure through the gateway URL, not the full endpoint list). Switch ports: the management VLAN is untagged (native) on each node's port, with DHCP on it. The host that serves the ZTP files must be on a path the site routes back to: TCP 445 reachable from the BMC subnet. |
 
 ## Quickstart
 
-Check the [Prerequisites](docs/prerequisites.md) first. Then, on a Windows management host that reaches the BMCs, in an elevated PowerShell 7 session:
+Check the [Prerequisites](docs/prerequisites/index.md) first. Then, on a Windows management host that reaches the BMCs, in an elevated PowerShell 7 session:
 
 ```powershell
 git clone https://github.com/AzureLocal/azurelocal-ztp.git
@@ -123,7 +123,7 @@ Which template to start from:
 | ZTP only, with nothing automated after it | The toolkit's ZTP-only template, [`infrastructure.ztp.example.yml`](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.ztp.example.yml) |
 | ZTP, then OS configuration and cluster deployment | The full template, [`infrastructure.example.yml`](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.example.yml) |
 
-Read the [Operator guide](docs/operator-guide.md) before you run it.
+Read the [Operator guide](docs/runbook/operator-guide.md) before you run it.
 
 ### Things to know before you run it
 
@@ -140,7 +140,7 @@ Read the [Operator guide](docs/operator-guide.md) before you run it.
 
 ZTP's own stages don't set a static management address after the install, set up OEM drivers beyond the last stage's network drivers, turn DHCP and the gateway off on the other NICs, set DNS or time on the host, or create the deployment admin. Those happen in OS configuration, [azurelocal-toolkit Phase 03: OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/), before Validate and Deploy. The toolkit's `Set-AzureLocalNodeConfiguration.ps1` does them over Arc Run Command, finding every port by MAC.
 
-**The management address after ZTP, by mode** ([Management address modes](docs/prerequisites.md#management-address-modes)):
+**The management address after ZTP, by mode** ([Management address modes](docs/prerequisites/index.md#management-address-modes)):
 
 | Mode | `ip_assignment` | The management port after ZTP | OS configuration |
 | --- | --- | --- | --- |
@@ -168,18 +168,18 @@ OEM drivers, the SBE check-and-copy and the deployment admin are part of [Phase 
 
 | Page | What it covers |
 | --- | --- |
-| [Prerequisites](docs/prerequisites.md) | What to have in place before the first run |
-| [Design and architecture](docs/architecture.md) | Stages and gates, what runs where, data flow, resume, parallelism, limits |
-| [Operator guide](docs/operator-guide.md) | Prerequisites, inputs, plan and execute runs, watching, resume, the handoff, what's next |
-| [Monitoring a run](docs/monitoring.md) | What each stage checks, the event file, Sonar, reading what you see |
-| [Master infrastructure.yml (schema 5)](docs/infrastructure-schema-5.md) | How ZTP reads the master file every Azure Local tool reads, key by key |
-| [Infrastructure file reference](docs/environment-file.md) | Every key of the infrastructure file ZTP reads, and how secrets are read |
-| [Running from a pipeline](docs/automation-pipelines.md) | Self-hosted runner, identity, secrets, approval; examples for Azure DevOps, GitHub Actions and GitLab CI |
-| [Troubleshooting and known issues](docs/troubleshooting.md) | 5901 and the resubmit, registration delay, iDRAC quirks, Arc names, node state after install |
-| [Orchestrator reference](docs/automated-bootstrap.md) | Driving `Invoke-ZtpProvisioning.ps1` directly; events and handoff format |
-| [Bootstrap media](docs/bootstrap-media.md) | How the maintenance ISO is found and checked, and how the SBE side-load is wired to the toolkit |
-| [Redfish virtual USB and vouchers](docs/redfish-virtual-usb-vouchers.md) | The virtual USB boot and voucher read-back, script by script |
-| [Azure provisioning from vouchers](docs/azure-provisioning-vouchers.md) | The Bicep template, the claim and the wait for ready |
+| [Prerequisites](docs/prerequisites/index.md) | What to have in place before the first run |
+| [Design and architecture](docs/concepts/architecture.md) | Stages and gates, what runs where, data flow, resume, parallelism, limits |
+| [Operator guide](docs/runbook/operator-guide.md) | Prerequisites, inputs, plan and execute runs, watching, resume, the handoff, what's next |
+| [Monitoring a run](docs/runbook/monitoring.md) | What each stage checks, the event file, Sonar, reading what you see |
+| [Master infrastructure.yml (schema 5)](docs/reference/infrastructure-schema-5.md) | How ZTP reads the master file every Azure Local tool reads, key by key |
+| [Infrastructure file reference](docs/reference/environment-file.md) | Every key of the infrastructure file ZTP reads, and how secrets are read |
+| [Running from a pipeline](docs/runbook/pipelines.md) | Self-hosted runner, identity, secrets, approval; examples for Azure DevOps, GitHub Actions and GitLab CI |
+| [Troubleshooting and known issues](docs/troubleshooting/index.md) | 5901 and the resubmit, registration delay, iDRAC quirks, Arc names, node state after install |
+| [Orchestrator reference](docs/reference/orchestrator.md) | Driving `Invoke-ZtpProvisioning.ps1` directly; events and handoff format |
+| [Bootstrap media](docs/concepts/bootstrap-media.md) | How the maintenance ISO is found and checked, and how the SBE side-load is wired to the toolkit |
+| [Redfish virtual USB and vouchers](docs/concepts/virtual-usb-and-vouchers.md) | The virtual USB boot and voucher read-back, script by script |
+| [Azure provisioning from vouchers](docs/concepts/azure-provisioning.md) | The Bicep template, the claim and the wait for ready |
 | [Appendices](docs/appendix/index.md) | Reference for the interfaces ZTP uses, with evidence labels |
 | [A. API reference](docs/appendix/api-reference.md) | Every Azure Resource Manager and Redfish call ZTP makes, which stage makes it, and what else is possible |
 | [B. The Configurator app API](docs/appendix/configurator-app-api.md) | The maintenance environment's REST service on TCP 20001: all 45 operations, the three ZTP calls, authentication, and what is not possible |

@@ -2,9 +2,9 @@
 
 > How to drive `Invoke-ZtpProvisioning.ps1` directly, without the infrastructure file: its settings file, stage controls, the state file, the bootstrap watch, the event format and the handoff format.
 
-Most operators don't need this page. `Invoke-ZtpEnvironment.ps1` writes the orchestrator's inputs from the infrastructure file and runs it. See the [Operator guide](operator-guide.md) and [Design and architecture](architecture.md). Use the orchestrator directly when you need a setting the entry point fixes, or want to run one stage.
+Most operators don't need this page. `Invoke-ZtpEnvironment.ps1` writes the orchestrator's inputs from the infrastructure file and runs it. See the [Operator guide](../runbook/operator-guide.md) and [Design and architecture](../concepts/architecture.md). Use the orchestrator directly when you need a setting the entry point fixes, or want to run one stage.
 
-The orchestrator covers every ZTP stage, Resolve to Handoff. ZTP ends at the Handoff: each machine is Provisioned in Azure, Arc-connected, with its management address on the management port (found by MAC). OS configuration comes next; see [Where ZTP ends](architecture.md#where-ztp-ends).
+The orchestrator covers every ZTP stage, Resolve to Handoff. ZTP ends at the Handoff: each machine is Provisioned in Azure, Arc-connected, with its management address on the management port (found by MAC). OS configuration comes next; see [Where ZTP ends](../concepts/architecture.md#where-ztp-ends).
 
 ## Run it
 
@@ -27,7 +27,7 @@ Connect-AzAccount
 
 `config/simplified-provisioning/ztp-provisioning.schema.json` validates the settings file, and `nodes.schema.json` the node list. Pass `-AdminPassword` (a `SecureString`) only if the provisioning administrator secret doesn't exist yet; the Azure stage then writes it to Key Vault. `Invoke-ZtpEnvironment.ps1` never does that.
 
-Set `RfsWriteAttribute` to `true` for iDRAC 7.30 (see [iDRAC quirks](troubleshooting.md#idrac-quirks)). The example file has it `true`.
+Set `RfsWriteAttribute` to `true` for iDRAC 7.30 (see [iDRAC quirks](../troubleshooting/index.md#idrac-quirks)). The example file has it `true`.
 
 An older settings file can still carry `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath`. The run accepts them and prints one line per key, for example `SbePackagePath in ./ztp-provisioning.json ignored: the SBE comes from hardware.sbe of the infrastructure file.` Any other unknown key stops the run.
 
@@ -40,14 +40,15 @@ An older settings file can still carry `SbeModel`, `SbeFamily`, `SbeSolutionVers
 | Boot | `Start-MaintenanceBoot.ps1` (`Set-ZtpBios.ps1`, `Publish-MaintenanceIso.ps1`, `Mount-ZtpVirtualUsb.ps1`) | Every node's BIOS reports the node list's `bios`; every node attached and restarted. Each changed attribute's original value is saved in the state file. |
 | Bootstrap | `Wait-ZtpBootstrapComplete.ps1` | Every node `ReadyForPortal` |
 | Vouchers | `Wait-ZtpVoucher.ps1`, then `Publish-MaintenanceIso.ps1 -Remove` | A valid voucher per node |
-| Device | `Set-ZtpDeviceConfiguration.ps1` | Each static node reports the static address on its management adapter in the maintenance environment. A node without `maintenance_address` is found first by scanning `maintenance_scan_range` (or the management subnet) on TCP 20001 for its management MAC ([Appendix B](appendix/configurator-app-api.md#how-ztp-uses-this-service)). |
+| Device | `Set-ZtpDeviceConfiguration.ps1` | Each static node reports the static address on its management adapter in the maintenance environment. A node without `maintenance_address` is found first by scanning `maintenance_scan_range` (or the management subnet) on TCP 20001 for its management MAC ([Appendix B](../appendix/configurator-app-api.md#how-ztp-uses-this-service)). |
 | Azure | `Invoke-ZtpAzureProvisioning.ps1` stages Prereqs, Validate, Plan, Execute | No voucher problem; deployment accepted |
 | Ready | `Invoke-ZtpAzureProvisioning.ps1 -Stage Watch`, `Test-ProvisionedMachines.ps1` | Every machine ready to cluster and its Arc machine verified |
 | Network | `Set-ZtpManagementAddress.ps1` | Each static node's management adapter (found by MAC) reports the static address, and no other adapter reports it. Each node's result goes to the state file for the handoff. |
 | Restore | `Restore-ZtpBios.ps1` (`Set-ZtpBios.ps1`), then `Invoke-ZtpAzureProvisioning.ps1 -Stage Watch` and `Test-ProvisionedMachines.ps1` | Every node's BIOS reports the final values of its `bios_restore`; each machine is `Connected` again after the restart (a new connection: Arc changed its status after the restart began, not a `Connected` left over from before it) and ready to cluster. Only `Changed` and `AlreadySet` from `Set-ZtpBios.ps1` count as success; no result or any other status fails the stage. A node whose BIOS is already right is left alone (`AlreadySet`, no restart), so `-From Restore` after a partial failure restarts only the nodes that still need it. Without `bios_restore` in the node list the stage is a no-op: `nothing to restore: no bios_during_provisioning`. |
 | Handoff | `New-ZtpHandoff.ps1`, `Convert-ZtpHandoffToClusterInputs.ps1` | Both files written |
+| Sbe | `Invoke-ZtpSbeAndDrivers.ps1` (calls the azurelocal-toolkit) | The toolkit's call ended with exit code 0: the SBE is in `C:\SBE` and the network drivers are installed, or the stage is `Skipped`. Written to the handoff as `nodes[].sbeAndDrivers`. See [Stage reference: SBE and network drivers](stages/sbe-and-drivers.md). |
 
-What each stage does is in [Design and architecture](architecture.md#stages-and-gates).
+What each stage does is in [Design and architecture](../concepts/architecture.md#stages-and-gates).
 
 ### Stage controls
 
@@ -65,7 +66,7 @@ What each stage does is in [Design and architecture](architecture.md#stages-and-
 | `-RestoreSettleMinutes` | Restore: how long to wait after the BIOS restart before checking the Arc machines again (default 5). An Arc machine reads `Connected` for a while after its host went down, so the check then also requires the machine's `LastStatusChange` to be after the restart (`Test-ProvisionedMachines.ps1 -ConnectedSince`), and repeats every `-PollIntervalSeconds` for up to `-ReadyTimeoutMinutes`. |
 | `-BiosTimeoutMinutes` | Restore: how long to wait for a node's BIOS to report the restored values (default 30). |
 
-`-Stage` and `-From` take `Resolve`, `Media`, `Boot`, `Bootstrap`, `Vouchers`, `Device`, `Azure`, `Ready`, `Network`, `Restore` or `Handoff`. `-Stage` also takes `All` (the default). `Invoke-ZtpEnvironment.ps1 -From` takes the same names.
+`-Stage` and `-From` take `Resolve`, `Media`, `Boot`, `Bootstrap`, `Vouchers`, `Device`, `Azure`, `Ready`, `Network`, `Restore`, `Handoff` or `Sbe` (the last stage). `-Stage` also takes `All` (the default). `Invoke-ZtpEnvironment.ps1 -From` takes the same names.
 
 Restore with `-Execute` needs `-BmcCredential` and `-ConfirmNotClustered` when a node has something to restore, because applying the BIOS restarts the node. `-ConfirmNotClustered` is an assertion: the repository has no cluster-membership check to enforce it (ZTP never clusters hardware, and the Boot stage does not test for a cluster either), so the precondition is yours: run Restore only before a cluster exists. The nodes restart at the same time on purpose. When one node fails and another already restarted, `Restore-ZtpBios.ps1` waits for all nodes, then throws an error that names every node's outcome (`Restored`, `AlreadySet` or `Failed`; the rows are the error's `TargetObject`), and each node's `BiosRestored` or `BiosRestoreFailed` event lists them too. `-WhatIf` returns the planned nodes as `Skipped`, which the orchestrator does not accept as done.
 
@@ -126,64 +127,11 @@ One JSON object per line:
 {"timestamp":"2026-10-15T14:00:00.0000000Z","node":"node-01","state":"VoucherWritten","evidence":"valid ownership voucher read back from the image; voucher SHA256 <hash>","nextAction":"Checking that Azure is ready to claim the voucher.","level":"Info","stage":"Bootstrap"}
 ```
 
-Levels are `Info`, `Warning` and `Error`. Vouchers are never logged, only their SHA-256. Every `state` value, and how to follow the file, is in [Monitoring a run](monitoring.md#the-event-file). `Start-ZtpMonitor.ps1` points AzureLocal Sonar at this file; see [Follow the run in Sonar](monitoring.md#follow-the-run-in-sonar).
+Levels are `Info`, `Warning` and `Error`. Vouchers are never logged, only their SHA-256. Every `state` value, and how to follow the file, is in [Monitoring a run](../runbook/monitoring.md#the-event-file). `Start-ZtpMonitor.ps1` points AzureLocal Sonar at this file; see [Follow the run in Sonar](../runbook/monitoring.md#follow-the-run-in-sonar).
 
 ## Handoff format
 
-`New-ZtpHandoff.ps1` requires every machine to be ready to cluster. It writes the handoff JSON, schema version 2. It holds only what Azure generated during ZTP, never a value the infrastructure file already holds:
-
-```json
-{
-  "schemaVersion": 2,
-  "generatedUtc": "2026-11-07T12:00:00.0000000Z",
-  "tool": "azurelocal-ztp",
-  "subscriptionId": "00000000-0000-0000-0000-000000000000",
-  "resourceGroup": "rg-iic-azl-01",
-  "site": { "resourceId": "/subscriptions/.../providers/Microsoft.Edge/sites/iic-site-01", "name": "iic-site-01" },
-  "solution": { "vsrVersion": "12.2611.1004.9" },
-  "nodes": [ {
-    "name": "node-01", "serial": "IICSN0001",
-    "edgeMachineName": "node-01", "edgeMachineId": "/subscriptions/.../edgeMachines/node-01",
-    "arcMachineName": "node-01", "arcMachineResourceId": "/subscriptions/.../Microsoft.HybridCompute/machines/node-01",
-    "arcMachineResourceGroup": "rg-iic-azl-01", "ready": true,
-    "managementAddressVerified": true, "managementAddressReason": null,
-    "biosRestored": { "Slot2": "Enabled" }
-  } ]
-}
-```
-
-| Key | Contents |
-| --- | --- |
-| `schemaVersion`, `generatedUtc`, `tool` | `2`, the time the file was written, `azurelocal-ztp` |
-| `subscriptionId`, `resourceGroup` | Where the edge machines are |
-| `site` | `resourceId`, `name` |
-| `solution.vsrVersion` | The solution build the machines actually installed. The infrastructure file may say `latest`. |
-| `nodes[]` | `name`, `serial`, `edgeMachineName`, `edgeMachineId`, `arcMachineName`, `arcMachineResourceId`, `arcMachineResourceGroup`, `ready` |
-| `nodes[].managementAddressVerified` | From the Network stage: `true` when the port with the management MAC carries the infrastructure file's address |
-| `nodes[].managementAddressReason` | `null` when verified. Otherwise a plain-language reason naming the mode, the management port, its MAC, what it has and what the file expects, for example `Mode B (Static with DHCP): the management port Port1 (MAC 00:00:5e:00:53:aa) has DHCP 192.0.2.116 after the install; expected static 192.0.2.11; OS configuration sets it by MAC.`, or `no Network stage result for this node`. |
-| `nodes[].biosRestored` | The attributes Restore set back, attribute to value. `{}` when none. |
-| `nodes[].managementMode` | `mode` (`A` Reserved, `B` Static with DHCP, `C` Static without management DHCP, or `null`), `name`, `ipAssignment`. See [Management address modes](prerequisites.md#management-address-modes). |
-| `nodes[].networkAdapters[]` | Every port as Azure reports it after the install: `name`, `macAddress`, `description`, `roles`, `fileName`, `isManagement`, `ipAssignment`, `ipAddress`, `prefix`, `subnetMask`, `gateway`, `expected`. |
-
-Schema 1 also had `sbe`, `bootstrap`, `timestamps`, `connectivity` and a top-level `arcMachineResourceGroup`. Schema 2 drops them. The maintenance ISO's version, URL and SHA-256 are in the Resolve stage's evidence: the state file's `stages.Resolve.data` and the `StageCompleted` event, for example `maintenance ISO 10.2610.0.3061 (GA), SHA256 ..., from <url>`. Times are in the event log (`StageStarted` and `StageCompleted` per stage) and the state file (`stages.<name>.completed`).
-
-A node whose management address isn't verified doesn't stop the handoff. `New-ZtpHandoff.ps1` warns `Management address not verified on: <node> (<reason>). OS configuration must fix it before Validate.`
-
-`Convert-ZtpHandoffToClusterInputs.ps1` reads schema 2 and schema 1 and turns the handoff into the two values the cluster deployment reads from `infrastructure.yml`, `nodes[].arc_machine_name` and `deployment.solution_version`:
-
-```yaml
-nodes:
-  - name: node-01
-    arc_machine_name: node-01
-  - name: node-02
-    arc_machine_name: node-02
-deployment:
-  solution_version: 12.2611.1004.9
-```
-
-Without `-InfrastructureFile` it prints this patch only. With `-InfrastructureFile ./infrastructure.yml` it writes the values into the file through the toolkit's `AzlInfrastructureEdit` module (`$env:AZL_TOOLKIT_ROOT`, else a clone next to this repository): only those values change, comments and order stay, a backup `infrastructure.yml.bak.<time>` is written first, a file without a `deployment` block gets one, and nothing is written when a node of the handoff is not in the file (`-WhatIf` previews). The ARM deployment plan then reads `nodes[].arc_machine_name` from the file.
-
-The Arc machine names are the ones Azure reports on the edge machine after Ready. On the live runs the service named them `<device-id>-1`, not after the host; see [Arc machine names](troubleshooting.md#arc-machine-names). `-Only` takes `nodes` and `deployment`. A schema 1 handoff's `sbe` block is ignored. The handoff holds Azure resource IDs; keep it out of source control.
+The handoff JSON, its fields (including `sbeAndDrivers` and `virtualMedia`) and the conversion to the cluster inputs are on their own page: [Handoff schema](handoff.md).
 
 ## Known gaps
 

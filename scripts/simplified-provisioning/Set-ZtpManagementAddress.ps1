@@ -7,7 +7,7 @@ after the OS install. The Network stage, between Ready and Handoff. Verify-only 
 Per node, it lists edgeMachines/<node>/networkAdapters and finds the management port: the adapter whose reported
 macAddress is the MAC of the port the file gives role management (any make or slot: an onboard LOM, a PCIe or ConnectX
 port, a converged port; separators and case don't matter). No match stops the node, listing the MACs found. Then it
-compares what that port reports with the parameters file's management block, by mode (docs/prerequisites.md):
+compares what that port reports with the parameters file's management block, by mode (docs/prerequisites/index.md):
   Mode A, Reserved (dhcp_reservation)    verified when the port has ip_address, or, without one in the file, any address.
   Mode B, Static with DHCP (static)      verified when the port reports Static with ip_address and no other port has it.
   Mode C, Static without management DHCP (static, management_dhcp false)   the same check.

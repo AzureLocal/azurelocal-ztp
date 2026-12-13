@@ -1,14 +1,14 @@
 # GitLab CI: zero-touch provisioning of Azure Local machines.
-# Plan, then a manual job, then Execute. See docs/automation-pipelines.md.
+# Plan, then a manual job, then Execute. See docs/runbook/pipelines.md.
 # Copy to .gitlab-ci.yml (or include it) to use it. Run it from Build > Pipelines > Run pipeline, and set the variables there.
 #
 # Before you use it:
 # - A self-hosted Windows runner on the management network with shell = "pwsh", running as a service under a local
-#   administrator account, with the prerequisites in docs/prerequisites.md. Give it the tags "windows" and "ztp".
+#   administrator account, with the prerequisites in docs/prerequisites/index.md. Give it the tags "windows" and "ztp".
 # - In the runner's config.toml, [runners.custom_build_dir] enabled = true, so GIT_CLONE_PATH below is allowed. The run's
 #   state is in provisioning.simplified.media_path of the infrastructure file, outside the clone, on every job and every run.
 # - The runner host has a managed identity (Azure VM or Azure Arc-enabled server) with the roles in
-#   docs/automation-pipelines.md. No secret is stored in GitLab: the infrastructure file holds secret references,
+#   docs/runbook/pipelines.md. No secret is stored in GitLab: the infrastructure file holds secret references,
 #   read with -Execute by azurelocal-toolkit's resolver (set AZL_TOOLKIT_ROOT on the runner, or clone the toolkit next to ZTP).
 # - If your tier has them, protect the environment azurelocal-ztp-execute and require deployment approvals.
 

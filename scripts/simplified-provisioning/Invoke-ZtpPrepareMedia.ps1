@@ -10,7 +10,7 @@ USB image per node. Plan by default.
 Then it prints the plan or the result. Config keys are those of config/simplified-provisioning/ztp-provisioning.example.json
 (NodesFile, BootstrapCacheDirectory, BootstrapVersion, IncludePreview, MaxBootstrapTrain, SourcePath, ImageDirectory,
 ImageNamePrefix, RebuildImages); keys it does not use are ignored. No SBE on the media: the maintenance ISO has no slot for one; the
-last stage (Sbe) side-loads it through the toolkit (see docs/bootstrap-media.md).
+last stage (Sbe) side-loads it through the toolkit (see docs/concepts/bootstrap-media.md).
 A parameter wins over the file. Without -Execute only read-only HEAD requests are made and nothing is written.
 .PARAMETER ConfigPath
 JSON settings file (no secrets).

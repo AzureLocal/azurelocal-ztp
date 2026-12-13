@@ -2,7 +2,7 @@
 
 > What you need, and how to run zero-touch provisioning from a management host, from bare machines to provisioned, Arc-connected nodes that are ready for OS configuration.
 
-Read [Design and architecture](architecture.md) first for the stages and gates. To run the same thing from CI/CD, see [Running from a pipeline](automation-pipelines.md).
+Read [Design and architecture](../concepts/architecture.md) first for the stages and gates. To run the same thing from CI/CD, see [Running from a pipeline](./pipelines.md).
 
 **Warning:** The execute run **reinstalls** every node you name. Don't point it at a machine that holds anything you want to keep.
 
@@ -15,7 +15,7 @@ That isn't ready for Validate. OS configuration comes next; see [What's next: OS
 ## The run at a glance
 
 1. Meet the [prerequisites](#prerequisites).
-2. Write the [infrastructure file](#step-1-write-the-environment-file).
+2. Write the [infrastructure file](#step-1-write-the-infrastructure-file).
 3. Sign in to Azure and run the [plan](#step-2-run-the-plan).
 4. Run [execute](#step-3-run-execute) and [watch it](#watch-the-run).
 5. Take the [handoff](#what-to-hand-to-the-cluster-deployment) to [OS configuration](#whats-next-os-configuration).
@@ -26,7 +26,7 @@ On live runs, two nodes took about 1.5 to 2 hours from the start to Ready to clu
 
 ## Prerequisites
 
-The [Prerequisites](prerequisites.md) page lists everything to have in place before the first run. The tables below are the same requirements, with the commands.
+The [Prerequisites](../prerequisites/index.md) page lists everything to have in place before the first run. The tables below are the same requirements, with the commands.
 
 ### Azure
 
@@ -39,7 +39,7 @@ The [Prerequisites](prerequisites.md) page lists everything to have in place bef
 | Rights to create the resource group | Only if the group doesn't exist yet: Contributor on the subscription. Or create the group first. | `Invoke-ZtpEnvironment.ps1` creates a missing group. |
 | Rights on the Key Vault | Read secrets (**Key Vault Secrets User**) on every vault the infrastructure file names. On the vault that holds the provisioning administrator secret, rights to assign roles and to deploy into its resource group (**Owner**, or **Contributor** and **Role Based Access Control Administrator** on that group). The template assigns each edge machine a constrained role on that vault. If the vault is in the cluster resource group, the group roles above cover this. | `bicep/modules/key-vault-delegation.bicep` |
 | Read on the subscription | **Reader**. The run reads the feature and provider registration, the OS image catalog, and the Arc machines in the managed resource group that the site configuration creates. | `ZtpEvents.Common.ps1`, `Test-ProvisionedMachines.ps1` |
-| Key Vault secrets | The BMC user name (or put the name itself in the file), the BMC password and the provisioning administrator password. Optionally the maintenance environment's `edgeuser` password. The provisioning administrator secret must exist before the run. | [Infrastructure file reference](environment-file.md#secrets-in-key-vault) |
+| Key Vault secrets | The BMC user name (or put the name itself in the file), the BMC password and the provisioning administrator password. Optionally the maintenance environment's `edgeuser` password. The provisioning administrator secret must exist before the run. | [Infrastructure file reference](../reference/environment-file.md#secrets) |
 | Key Vault reachable | Keep public network access on the vault during provisioning and deployment. Learn says this for deployment. | [Learn: decision 10](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations#decision-10-determine-outbound-connectivity) |
 
 Register the feature and providers once per subscription. That needs a subscription Owner or Contributor; the run itself only reads the registration.
@@ -70,8 +70,8 @@ The template gives each edge machine's identity the right to assign **Key Vault 
 | Redfish over HTTPS on, reachable from the management host. | Self-signed certificates are accepted. |
 | Virtual media on, with the USB-stick (`RemovableDisk`) slot. | The CD slot isn't used. An ISO on the iDRAC CD slot failed in testing. |
 | A BMC account that can insert virtual media, change BMC and BIOS attributes, set the boot override and reset the server. | Store the user name and password behind secret references (Key Vault by default). |
-| The BMC can reach the management host on TCP 445 (SMB). | The iDRAC's SMB client connects out from its management IP. No inbound SMB port is needed on the BMC. The host that serves the ZTP files must be on a path the site routes back to (TCP 445 reachable from the BMC subnet); test it before the run ([Check the BMC to share path](prerequisites.md#check-the-bmc-to-share-path-before-the-run)). When a translating firewall sits between, the host sees the firewall's address: pass it as `-AllowedSourceAddress`. |
-| Each node's switch port carries the management VLAN untagged (native), with DHCP on it. | The maintenance environment takes its lease without a VLAN tag. A tagged-only port (a trunk with no native VLAN) gets no lease and the run times out at Bootstrap. Switch-port check before the run: the port's native or access VLAN is the provisioning network, a DHCP reservation exists for each node's management MAC (Mode A), and the host's management VLAN ID is 0. ZTP configures no switch port. See [Switch ports and the file host](prerequisites.md#switch-ports-and-the-file-host). |
+| The BMC can reach the management host on TCP 445 (SMB). | The iDRAC's SMB client connects out from its management IP. No inbound SMB port is needed on the BMC. The host that serves the ZTP files must be on a path the site routes back to (TCP 445 reachable from the BMC subnet); test it before the run ([Check the BMC to share path](../prerequisites/bmc-to-share-check.md)). When a translating firewall sits between, the host sees the firewall's address: pass it as `-AllowedSourceAddress`. |
+| Each node's switch port carries the management VLAN untagged (native), with DHCP on it. | The maintenance environment takes its lease without a VLAN tag. A tagged-only port (a trunk with no native VLAN) gets no lease and the run times out at Bootstrap. Switch-port check before the run: the port's native or access VLAN is the provisioning network, a DHCP reservation exists for each node's management MAC (Mode A), and the host's management VLAN ID is 0. ZTP configures no switch port. See [Switch ports and the file host](../prerequisites/index.md#switch-ports-and-the-file-host). |
 | On iDRAC: the manager attribute `RFS.<n>.WriteProtected` is exposed. | The run sets it to `Read Write` with a Redfish PATCH on `/redfish/v1/Managers/iDRAC.Embedded.1/Attributes` before the insert, and back to `Read Only` on eject. On iDRAC 7.30, `InsertMedia` rejects a `WriteProtected=false` field (`IDRAC.2.9.SYS458`), so the attribute is the only way to get a writable slot. **Proven on Dell AX-760 / iDRAC 7.30.** |
 | The factory default BMC password is changed. | |
 
@@ -84,7 +84,7 @@ The template gives each edge machine's identity the right to assign **Key Vault 
 | Management host to each node's maintenance environment | TCP 20001 | HTTPS to the maintenance environment's REST service, for the Device stage (self-signed certificate). That's the node's `maintenance_address` when the file gives one. Otherwise the Device stage scans every address of `provisioning_dhcp_range` (default: the management subnet), so the host must reach that whole range on TCP 20001. |
 | Management host to the internet | TCP 443 | Azure Resource Manager, Microsoft Entra ID, Key Vault, and the maintenance ISO download (`aka.ms/aep/installeros/<YYMM>`) |
 | Nodes to Azure | TCP 443 and 80 | Learn's firewall requirements. No HTTPS inspection. See [Learn: firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements). |
-| DHCP for the maintenance environment | | The maintenance environment takes a DHCP lease on its ports and reaches Azure through one of them before the claim (`provisioning_network: dhcp`). A reservation isn't needed: without a `maintenance_address`, the Device stage finds each node by its management MAC. Recommended: Mode A, `ip_assignment: dhcp_reservation` with a reservation of each node's `ip_address` for its management MAC, the only mode where ZTP ends with every management address right ([Management address modes](prerequisites.md#management-address-modes)). Learn recommends reservations ([decision 8](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations#decision-8-determine-management-ips-and-infrastructure-network)). |
+| DHCP for the maintenance environment | | The maintenance environment takes a DHCP lease on its ports and reaches Azure through one of them before the claim (`provisioning_network: dhcp`). A reservation isn't needed: without a `maintenance_address`, the Device stage finds each node by its management MAC. Recommended: Mode A, `ip_assignment: dhcp_reservation` with a reservation of each node's `ip_address` for its management MAC, the only mode where ZTP ends with every management address right ([Management address modes](../prerequisites/index.md#management-address-modes)). Learn recommends reservations ([decision 8](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations#decision-8-determine-management-ips-and-infrastructure-network)). |
 
 ZTP needs no WinRM to the nodes. It reaches them only through the BMC, the maintenance environment's REST service and Azure.
 
@@ -98,7 +98,7 @@ ZTP needs no WinRM to the nodes. It reaches them only through the BMC, the maint
 | `powershell-yaml` | `Install-Module powershell-yaml -Scope AllUsers` |
 | Pester 5 | Only to run the tests: `Install-Module Pester -MinimumVersion 5.0 -Scope AllUsers` |
 | Disk space | About 3 GB for the maintenance download and ISO, plus 4 GiB per node for the images, in the media folder (`media_path`, default `%ProgramData%\AzureLocalZtp\<site>\media`), outside any git repository. |
-| A session that lasts | The run takes hours. Use a session that won't end or sleep, or run it from a [pipeline](automation-pipelines.md). |
+| A session that lasts | The run takes hours. Use a session that won't end or sleep, or run it from a [pipeline](./pipelines.md). |
 
 ### Security
 
@@ -128,13 +128,13 @@ ZTP reads the master `infrastructure.yml` (schema 5), the file every Azure Local
 | ZTP only, with nothing automated after it | The toolkit's ZTP-only template, [`infrastructure.ztp.example.yml`](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.ztp.example.yml) (`_metadata.scope: ztp`) |
 | ZTP, then OS configuration and cluster deployment with the toolkit | The full template, [`infrastructure.example.yml`](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/config/variables/examples/infrastructure.example.yml) |
 
-Both work with ZTP. ZTP ignores the keys it doesn't read, so the full template's OS configuration and deployment settings do no harm. [Reading the master infrastructure.yml](infrastructure-schema-5.md) says where each key goes. The [Infrastructure file reference](environment-file.md) describes every key ZTP reads. ZTP reads nothing else: a file that isn't schema 5 stops the run with exit code 2, and there is no default path.
+Both work with ZTP. ZTP ignores the keys it doesn't read, so the full template's OS configuration and deployment settings do no harm. [Reading the master infrastructure.yml](../reference/infrastructure-schema-5.md) says where each key goes. The [Infrastructure file reference](../reference/environment-file.md) describes every key ZTP reads. ZTP reads nothing else: a file that isn't schema 5 stops the run with exit code 2, and there is no default path.
 
-The run keeps its working files in the media folder: downloads, images, vouchers and state. Its evidence (the event log, change logs and transcripts) goes to the evidence folder. Set both in the infrastructure file (`provisioning.simplified.media_path` and `evidence_path`); without them they are `%ProgramData%\AzureLocalZtp\<site name>\media` and `\evidence`. The run refuses a folder inside a git working tree, and creates the folders when missing. Keep them where they last, because resuming a run depends on them. See [Run data](environment-file.md#run-data-media-and-evidence).
+The run keeps its working files in the media folder: downloads, images, vouchers and state. Its evidence (the event log, change logs and transcripts) goes to the evidence folder. Set both in the infrastructure file (`provisioning.simplified.media_path` and `evidence_path`); without them they are `%ProgramData%\AzureLocalZtp\<site name>\media` and `\evidence`. The run refuses a folder inside a git working tree, and creates the folders when missing. Keep them where they last, because resuming a run depends on them. See [Run data](../reference/environment-file.md#run-data-media-and-evidence).
 
 ### Secrets
 
-The file holds no passwords. Each credential is a secret reference, read with `-Execute` by azurelocal-toolkit's one secret resolver (`scripts/common/secrets/AzlSecret.psm1`), found through `AZL_TOOLKIT_ROOT` or a toolkit clone next to this repository. Without the toolkit an `-Execute` run stops with exit code 2. The resolver reads `keyvault://<vault>/<secret>` (the default; the vault listed in `key_vaults`), `env://<VARIABLE>`, `file://<name>` (in `secrets.file.directory`) and `command://<name>` (`secrets.command`). See [Secrets](environment-file.md#secrets).
+The file holds no passwords. Each credential is a secret reference, read with `-Execute` by azurelocal-toolkit's one secret resolver (`scripts/common/secrets/AzlSecret.psm1`), found through `AZL_TOOLKIT_ROOT` or a toolkit clone next to this repository. Without the toolkit an `-Execute` run stops with exit code 2. The resolver reads `keyvault://<vault>/<secret>` (the default; the vault listed in `key_vaults`), `env://<VARIABLE>`, `file://<name>` (in `secrets.file.directory`) and `command://<name>` (`secrets.command`). See [Secrets](../reference/environment-file.md#secrets).
 
 - The BMC login: `hardware.bmc.username` (a reference, or the name itself) and `hardware.bmc.password`: any provider.
 - The provisioning administrator: `provisioning.simplified.admin.username` and `admin.password`: a `keyvault://` reference only, because Azure reads it from the vault itself.
@@ -192,9 +192,9 @@ To change the build of machines that are already provisioned, provision them aga
 | `device` (default) | The Device stage sets the static address on the port with the node's management MAC, in the maintenance environment, before the claim. The site's network setting is **Automatic**, and the claim carries no `Manual` adapter, so that address is the only static the node gets. |
 | `site` | The earlier path, for environments without the Device stage: the site's network setting is `Manual` over `site_ip_range`, and the claim carries a `Manual` adapter by MAC. Microsoft's OS install then puts the address on the first ready port and ignores the MAC (seen live on a Dell AX-760: a ConnectX storage port). |
 
-Either way, Microsoft's OS install then resets every port to DHCP, so after ZTP the management port has a DHCP address (Mode B) or none (Mode C). The Network stage only verifies, through Azure's per-NIC report, and records the node as left to OS configuration, which sets the static by MAC. Mode A (a DHCP reservation per management MAC) avoids all of this and is the recommended setup; see [Management address modes](prerequisites.md#management-address-modes).
+Either way, Microsoft's OS install then resets every port to DHCP, so after ZTP the management port has a DHCP address (Mode B) or none (Mode C). The Network stage only verifies, through Azure's per-NIC report, and records the node as left to OS configuration, which sets the static by MAC. Mode A (a DHCP reservation per management MAC) avoids all of this and is the recommended setup; see [Management address modes](../prerequisites/index.md#management-address-modes).
 
-The Device stage reaches the maintenance environment's REST service on TCP 20001. It finds each node like this (the calls are in [Appendix B](appendix/configurator-app-api.md#how-ztp-uses-this-service)):
+The Device stage reaches the maintenance environment's REST service on TCP 20001. It finds each node like this (the calls are in [Appendix B](../appendix/configurator-app-api.md#how-ztp-uses-this-service)):
 
 1. The node's `maintenance_address`, when the file gives one (schema 5 `nodes[].maintenance_address`, else the `ip_address` of the node's port with role `provisioning`).
 2. Otherwise it scans `networking.management.provisioning_dhcp_range` (`start`, `end`; at most 4096 addresses; default: the management subnet). It probes every address on TCP 20001 in parallel, asks each one that answers for its network adapters, and takes the one that lists the node's management MAC. It scans again every 60 seconds until each node answers, for up to 30 minutes, because the node may still be booting.
@@ -211,7 +211,7 @@ networking:
     provisioning_dhcp_range: { start: 192.0.2.100, end: 192.0.2.250 }
 ```
 
-The scan was **verified live** on a Dell AX-760 with DHCP and no reservation. It signs in as `edgeuser` with the maintenance password, or `Password1` without one. See [The Device stage](environment-file.md#the-device-stage) and [The Network stage](environment-file.md#the-network-stage).
+The scan was **verified live** on a Dell AX-760 with DHCP and no reservation. It signs in as `edgeuser` with the maintenance password, or `Password1` without one. See [The Device stage](../reference/environment-file.md#the-device-stage) and [The Network stage](../reference/environment-file.md#the-network-stage).
 
 ### BIOS values for the install only
 
@@ -232,7 +232,7 @@ hardware:
     Slot2: "Disabled"
 ```
 
-See [BIOS settings](environment-file.md#bios-settings).
+See [BIOS settings](../reference/environment-file.md#bios-settings).
 
 ### SBE settings in an older file
 
@@ -303,7 +303,7 @@ Or it throws with the reason. A failure gives a non-zero exit code.
 
 ## Watch the run
 
-The run checks every stage itself and stops with the reason when a check fails. You watch it to see where it is. [Monitoring a run](monitoring.md) has what each stage checks, the event file format, Sonar step by step, and how to read what you see.
+The run checks every stage itself and stops with the reason when a check fails. You watch it to see where it is. [Monitoring a run](./monitoring.md) has what each stage checks, the event file format, Sonar step by step, and how to read what you see.
 
 | Where | What you see |
 | --- | --- |
@@ -322,7 +322,7 @@ Connect-AzAccount -Tenant <tenant-id>
     -EventLogPath <evidence_path>\ztp-events.jsonl -ClusterName <cluster-name> -Execute
 ```
 
-Two things are normal on Dell AX-760 / iDRAC 7.30: a first OS install can fail with 5901, and the run resubmits it once; and a node can wait up to about 45 minutes at `AwaitingConnection` after the claim. See [Reading what you see](monitoring.md#reading-what-you-see), and [Troubleshooting](troubleshooting.md) for the causes.
+Two things are normal on Dell AX-760 / iDRAC 7.30: a first OS install can fail with 5901, and the run resubmits it once; and a node can wait up to about 45 minutes at `AwaitingConnection` after the claim. See [Reading what you see](./monitoring.md#reading-what-you-see), and [Troubleshooting](../troubleshooting/index.md) for the causes.
 
 ## Resume a stopped run
 
@@ -364,7 +364,7 @@ Before it writes the handoff, the run has checked each node:
 | Static address `ip_address/prefix`, gateway, DNS and VLAN on the adapter with the management MAC, and on no other adapter | Device (in the maintenance environment, Modes B and C). Network verifies it after the install, as Azure reports the adapter; in Modes B and C the install has reset it, so it is recorded as left to OS configuration. The handoff records it as `managementAddressVerified`, with the mode and every port. |
 | The reserved address on the adapter with the management MAC | Network (Mode A). The handoff records it as `managementAddressVerified`. |
 | The `bios_during_provisioning` values set back | Restore. The handoff records them as `biosRestored`. |
-| The SBE and network drivers step ran for the node (the last stage, through the toolkit) | The Sbe stage. It adds `sbeAndDrivers` (`route`, `status` of `Planned`, `Applied` or `Skipped`, `reason`, `completedUtc`, `by`) to each node of the handoff and appends an `SbeAndDriversApplied` or `SbeAndDriversSkipped` event per node; the stage's own `StageStarted`, `StageCompleted` and `StageFailed` events carry its progress and failure. Which ports got a driver, and which have none in the SBE, is in the toolkit's report ([the design](sbe-and-drivers.md#which-network-drivers-are-installed)). |
+| The SBE and network drivers step ran for the node (the last stage, through the toolkit) | The Sbe stage. It adds `sbeAndDrivers` (`route`, `status` of `Planned`, `Applied` or `Skipped`, `reason`, `completedUtc`, `by`) to each node of the handoff and appends an `SbeAndDriversApplied` or `SbeAndDriversSkipped` event per node; the stage's own `StageStarted`, `StageCompleted` and `StageFailed` events carry its progress and failure. Which ports got a driver, and which have none in the SBE, is in the toolkit's report ([the design](../reference/stages/sbe-and-drivers.md#which-network-drivers-are-installed)). |
 | The virtual media is unmounted from every node's BMC | Handoff. With the BMC login, the Handoff ejects the USB-stick media, reads the slot back and records `virtualMedia` per node (`checked`, `unmounted`, `state` `Unmounted` or `StillMounted`, `image`). It appends a `MediaUnmounted` or `MediaStillMounted` event to the event file, so a monitor shows it. Without the login the handoff says `NotChecked`. |
 
 ### Verify the Arc machines without the portal
@@ -456,7 +456,7 @@ Schema 2 no longer carries `sbe`, `bootstrap`, `timestamps`, `connectivity` or a
 
 The handoff files hold Azure resource IDs of your subscription. Keep them out of source control.
 
-**Before Deploy on build `12.2690`:** an earlier Deploy on that build failed at "Deploy Arc infrastructure components" with `ParentResourceNotFound`, because the Arc machine names are device IDs. Check this before you deploy. See [Troubleshooting](troubleshooting.md#deploy-fails-with-parentresourcenotfound-on-build-2690).
+**Before Deploy on build `12.2690`:** an earlier Deploy on that build failed at "Deploy Arc infrastructure components" with `ParentResourceNotFound`, because the Arc machine names are device IDs. Check this before you deploy. See [Troubleshooting](../troubleshooting/index.md#deploy-fails-with-parentresourcenotfound-on-build-2690).
 
 <a id="whats-next-os-configuration"></a>
 

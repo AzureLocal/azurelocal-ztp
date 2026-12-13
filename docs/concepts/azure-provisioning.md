@@ -2,7 +2,7 @@
 
 > Create the site, the site configuration and one edge machine per node from the ownership vouchers, wait until every node is ready to cluster, and record the Arc machine names.
 
-This is the Azure half of simplified machine provisioning. It starts where [Redfish virtual USB and voucher read-back](redfish-virtual-usb-vouchers.md) ends: one `<serial>.pem` voucher per node. It does the same work as the portal's **Machine provisioning (preview) > Provision** wizard, from a template and a parameters file, so it is repeatable and reviewable.
+This is the Azure half of simplified machine provisioning. It starts where [Redfish virtual USB and voucher read-back](./virtual-usb-and-vouchers.md) ends: one `<serial>.pem` voucher per node. It does the same work as the portal's **Machine provisioning (preview) > Provision** wizard, from a template and a parameters file, so it is repeatable and reviewable.
 
 All scripts live in `scripts/simplified-provisioning/`. The orchestrator is a plan by default and changes nothing in Azure until you pass `-Execute`.
 
@@ -13,15 +13,15 @@ All scripts live in `scripts/simplified-provisioning/`. The orchestrator is a pl
 | The Bicep template (`bicep/main.bicep`): site, `Microsoft.Edge/configurations` with network, time, connectivity and security settings, configuration reference, Azure Local resource provider role, one `edgeMachines` per node, constrained role delegations | **Proven**: it reproduces a portal deployment that worked end to end. It builds cleanly with `az bicep build`. |
 | Response shapes and status logic (edge machine lifecycle, `ProvisionOs` job steps, ready-to-cluster check) | Verified against recorded live responses (`tests/simplified-provisioning/fixtures`). |
 | Scripted submit end to end (`Invoke-ZtpAzureProvisioning.ps1 -Execute`): what-if, claim, watch to ready | **Proven on Dell AX-760 / iDRAC 7.30**, two nodes, build `12.2690.1003.15`. |
-| `ProvisionOs` resubmit (`-RetryProvisionOs -Execute`) | **Proven on Dell AX-760 / iDRAC 7.30.** It passed the 5901 failure in about 2 minutes every time it was needed; see [Troubleshooting](troubleshooting.md#_5901-at-setuphybridcomputerp-and-the-automatic-resubmit). The body follows Microsoft's troubleshooting article. |
+| `ProvisionOs` resubmit (`-RetryProvisionOs -Execute`) | **Proven on Dell AX-760 / iDRAC 7.30.** It passed the 5901 failure in about 2 minutes every time it was needed; see [Troubleshooting](../troubleshooting/index.md#_5901-at-setuphybridcomputerp-and-the-automatic-resubmit). The body follows Microsoft's troubleshooting article. |
 
 API versions in `bicep/main.bicep`: `Microsoft.AzureStackHCI/edgeMachines@2026-10-01`, `Microsoft.Edge/sites@2025-06-01`, and the Edge configuration resources at `2025-12-01-preview` (the portal's shape; the stable documents list no properties for them).
 
 ## Prerequisites
 
 - PowerShell 7, the Azure CLI with Bicep (`az bicep version`), and the `Az.Accounts`, `Az.Resources` and `Az.KeyVault` modules. For the ready check also `Az.ConnectedMachine`.
-- `Connect-AzAccount` as an operator with **Contributor and Role Based Access Control Administrator** (or Owner) on the target resource group ([Learn](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#azure-prerequisites)), and the Key Vault rights in the [Operator guide](operator-guide.md#azure).
-- The `Microsoft.DeviceOnboarding/AzureLocalZTP` feature and the resource providers registered; see [Azure prerequisites](operator-guide.md#azure).
+- `Connect-AzAccount` as an operator with **Contributor and Role Based Access Control Administrator** (or Owner) on the target resource group ([Learn](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#azure-prerequisites)), and the Key Vault rights in the [Operator guide](../runbook/operator-guide.md#azure).
+- The `Microsoft.DeviceOnboarding/AzureLocalZTP` feature and the resource providers registered; see [Azure prerequisites](../runbook/operator-guide.md#azure).
 - The target resource group, with the provisioning resources in **East US**, and a **Key Vault** that uses the Azure RBAC permission model. The vault can be in another resource group or subscription. The administrator password secret lives in that vault. The scripts never put the password in the template; the template carries only the secret's resource ID (the service rejects the `https` secret URI).
 - The object ID of the Azure Local resource provider first-party application in your tenant (the portal calls it `hciRPServiceprincipalID`).
 - One `<serial>.pem` voucher per node in a folder (`<serial>.pem` or `<serial>\*.pem`).
@@ -90,7 +90,7 @@ With `-Execute` the run continues with:
 
    **A first failure is normal, and ZTP retries once.** A node's `ProvisionOs` job can fail once with a retryable code while another node passes the same step. ZTP resubmits the job itself (`retry 1 of 1` in the run log) and the second attempt normally passes. Learn says the service doesn't retry on its own, so the resubmit is ZTP's ([Learn: reattempt a failed OS provisioning](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#reattempt-a-failed-os-provisioning)).
 
-   **Error 5901.** The most common first failure is error 5901 at the step `SetupHybridComputeRP`: the node could not read or update its Azure registration. If the retry also fails, check the node's outbound path to Azure first (TCP 443 and 80 to the endpoints in [Learn's firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements), no HTTPS inspection, the proxy or gateway path the file names), then read [5901 and the automatic resubmit](troubleshooting.md#_5901-at-setuphybridcomputerp-and-the-automatic-resubmit) and run again with `-From Ready`.
+   **Error 5901.** The most common first failure is error 5901 at the step `SetupHybridComputeRP`: the node could not read or update its Azure registration. If the retry also fails, check the node's outbound path to Azure first (TCP 443 and 80 to the endpoints in [Learn's firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements), no HTTPS inspection, the proxy or gateway path the file names), then read [5901 and the automatic resubmit](../troubleshooting/index.md#_5901-at-setuphybridcomputerp-and-the-automatic-resubmit) and run again with `-From Ready`.
 
 You can resume or run a stage alone: `-Stage Watch` follows an interrupted run and never submits the deployment.
 
@@ -141,7 +141,7 @@ Finally, `Test-ProvisionedMachines.ps1 -SubscriptionId ... -ResourceGroupName <m
 
 ## What the template creates
 
-Every Azure call ZTP makes, with request and response shapes, is in [Appendix A: API reference](appendix/api-reference.md#azure-resource-manager).
+Every Azure call ZTP makes, with request and response shapes, is in [Appendix A: API reference](../appendix/api-reference.md#azure-resource-manager).
 
 `bicep/main.bicep` is deployed at resource group scope and creates, per the portal template:
 
@@ -157,8 +157,8 @@ The role definition IDs in the template are Azure built-in roles, the only liter
 - **Preview, East US only.** The provisioning region is `eastus` while the feature is in preview.
 - **The Arc machine is named `<device-id>-1`.** The service replaces the `arcMachineResourceId` set at claim time. Read it from the edge machine after it's `Provisioned` and use that for cluster deployment.
 - **Vouchers stay in memory.** They are read, base64-encoded into a secure parameter and discarded. They are never printed or written to a file by this script.
-- **Expect a 5901 on the first OS install** and a late registration on some nodes. See [Troubleshooting](troubleshooting.md).
+- **Expect a 5901 on the first OS install** and a late registration on some nodes. See [Troubleshooting](../troubleshooting/index.md).
 
 ## Next steps
 
-Provisioning leaves you with Arc-connected machines with the mandatory extensions. In a full run the orchestrator then runs Network (the management address on the port with the management MAC), Restore (the BIOS values changed for the install only) and Handoff; see the [Operator guide](operator-guide.md). ZTP ends there. The SBE in `C:\SBE` and the network drivers (ZTP's last stage, through the toolkit; OS configuration checks the node and copies the SBE only if missing), DHCP off on the other NICs, DNS and time, and the deployment admin are OS configuration, which comes next: [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). Cluster Validate and Deploy, with each edge machine's `arcMachineResourceId`, are outside this repository.
+Provisioning leaves you with Arc-connected machines with the mandatory extensions. In a full run the orchestrator then runs Network (the management address on the port with the management MAC), Restore (the BIOS values changed for the install only) and Handoff; see the [Operator guide](../runbook/operator-guide.md). ZTP ends there. The SBE in `C:\SBE` and the network drivers (ZTP's last stage, through the toolkit; OS configuration checks the node and copies the SBE only if missing), DHCP off on the other NICs, DNS and time, and the deployment admin are OS configuration, which comes next: [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). Cluster Validate and Deploy, with each edge machine's `arcMachineResourceId`, are outside this repository.
