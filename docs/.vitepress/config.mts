@@ -60,6 +60,7 @@ export default defineConfig({
         text: 'Design',
         items: [
           { text: 'Design and architecture', link: '/architecture' },
+          { text: 'The SBE and network driver stage', link: '/sbe-and-drivers' },
           { text: 'Running from a pipeline', link: '/automation-pipelines' },
           { text: 'Troubleshooting and known issues', link: '/troubleshooting' }
         ]
@@ -86,7 +87,7 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'Azure portal provisioning (superseded)', link: '/azure-portal-provisioning' },
-          { text: 'Single-node S2D deployment', link: '/single-node-s2d-deployment' }
+          { text: 'Single-node S2D deployment (out of ZTP scope, reference only)', link: '/single-node-s2d-deployment' }
         ]
       }
     ],
