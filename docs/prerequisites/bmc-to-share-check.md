@@ -9,6 +9,8 @@
 | Host rule | `Publish-MaintenanceIso.ps1` creates an inbound Windows Firewall rule named `ZTP maintenance media SMB (<share name>)`, TCP 445, scoped to the BMC addresses plus any `-AllowedSourceAddress`, profile Any. The Boot stage creates it; a check before the run needs it created by hand ([step 2](#_2-put-the-host-rule-in-place)). |
 | Also on the path | Every router, firewall and ACL between the BMC subnet and the host. Address translation changes the source the host sees ([Switch ports and the file host](index.md#switch-ports-and-the-file-host)). |
 
+**What it checks.** One thing: that a TCP connection to port 445 on the media share host opens from the BMC subnet. **When to run it:** once per site, before the first execute run, and again when the host, a firewall or the BMC subnet changes. **Who:** an operator on a machine in the BMC subnet, plus an administrator on the host for step 2.
+
 ## 1. Test the route from the BMC subnet
 
 From a machine on the **same subnet as the BMCs** (the most similar source address you can get, because a firewall may treat another subnet differently), against the host:
@@ -71,6 +73,20 @@ The `src-ip` of a dropped TCP 445 line in the log, or the `RemoteAddress` of an 
 ```
 
 `-AllowedSourceAddress` is a parameter of `Invoke-ZtpProvisioning.ps1` and `Start-MaintenanceBoot.ps1`, and the settings file key `AllowedSourceAddress` ([Orchestrator reference](../reference/orchestrator.md)). `Invoke-ZtpEnvironment.ps1` has no parameter for it, and the infrastructure file has no key for it yet. Turn the log back off afterwards if it was off before (`Set-NetFirewallProfile -Profile Domain,Private,Public -LogBlocked False`).
+
+## Reading the result
+
+| What you see | What it means | Next |
+| --- | --- | --- |
+| Step 1 `TcpTestSucceeded : True` (or `succeeded`) from the BMC subnet, with the host rule in place | The route and the host's firewall admit that source. | Go on. A real BMC can still differ from your test machine: see step 3. |
+| Step 1 `False`, a timeout, or `nc` hangs, **with the host rule in place** | Something on the path drops TCP 445: a router ACL, a firewall between the subnets, or the host's own firewall or a security product. | Go to step 3: if the host log shows the packet arriving and dropped, the host rule is the problem; if the log shows nothing, the path is. |
+| Step 1 `False` **before** the rule exists, `True` after | Expected: the host firewall was the only thing closed. | None. |
+| Step 1 `True`, but the Boot stage still fails to mount | The test machine's address is admitted, the BMC's isn't (translation, or another rule for another subnet). | Step 3: find the address the host sees, pass it with `-AllowedSourceAddress`. |
+| The host log shows a dropped TCP 445 line whose `src-ip` is not a BMC address | A firewall translates the BMC source. | Pass that address or subnet with `-AllowedSourceAddress`. |
+| `Connection refused` (immediate, not a timeout) | The host answered and nothing listens on 445: the SMB server service is stopped or another firewall rejects with a reset. | Check the `LanmanServer` service and that no other product owns port 445. |
+| The test works from the BMC subnet and the Boot stage fails with an attach error from the BMC (for example the `Mount-ZtpVirtualUsb.ps1` read-back says the image isn't attached) | The path is open but the BMC couldn't use the share: the account, the share name or the image path, not the network. | Read [Troubleshooting: iDRAC quirks](../troubleshooting/index.md#idrac-quirks) and the stage's console output. |
+
+A passing check proves the TCP path only. It does not prove the BMC's SMB sign-in, which the Boot stage tests by attaching the image.
 
 ## 4. If the path fails
 
