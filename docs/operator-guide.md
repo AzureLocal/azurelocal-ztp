@@ -240,7 +240,7 @@ The SBE settings are `hardware.sbe` in the infrastructure file, read by the tool
 
 | The file has | The run prints |
 | --- | --- |
-| `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath` in an orchestrator settings file | `<key> in <file> ignored: SBE belongs to OS configuration.` |
+| `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath` in an orchestrator settings file | `<key> in <file> ignored: the SBE comes from hardware.sbe of the infrastructure file.` |
 
 The deployment admin (`identity.local_admin`), the time servers (`networking.ntp_servers`), the other ports in `network_adapters` and `hardware.model` are also not read. OS configuration reads them.
 
@@ -276,7 +276,7 @@ Add `-Node node-01, node-02` to limit the run to some nodes. With `-Execute`, th
 
 1. Reads the BMC login, and the maintenance password if set, through azurelocal-toolkit's secret resolver.
 2. Creates the resource group if it's missing.
-3. Runs the eleven stages with `-ConfirmNotClustered`: Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore and Handoff. That flag tells Boot and Restore the machines may be restarted and reinstalled.
+3. Runs the twelve stages with `-ConfirmNotClustered`: Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff and the last stage, Sbe (the SBE side-load and network drivers, through the toolkit; the toolkit runs in Plan mode without `-Execute`, and `-WhatIf` plans it too). That flag tells Boot and Restore the machines may be restarted and reinstalled.
 
 | Stage | What it does |
 | --- | --- |
@@ -296,7 +296,7 @@ It ends with:
 
 ```text
 ZTP is done: the machines are Provisioned and Arc-connected, with the management address on the management port. ...
-Next: OS configuration (OEM drivers, the SBE in C:\SBE, DHCP off on the other ports, DNS and time, the deployment admin), then Validate and Deploy. ZTP does none of these. ...
+Next: OS configuration (the static management address by MAC, the SBE check in C:\SBE, DHCP off on the other ports, DNS and time, the deployment admin), then Validate and Deploy. ZTP does not do these. ...
 ```
 
 Or it throws with the reason. A failure gives a non-zero exit code.
@@ -332,7 +332,7 @@ Run the **same command with the same `-Node` list** again. Completed stages aren
 ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 -InfrastructureFile D:\ztp\infrastructure.yml -Execute
 ```
 
-To run a stage and every later one again, add `-From`. It takes Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore or Handoff.
+To run a stage and every later one again, add `-From`. It takes Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff or Sbe.
 
 | Where it stopped | Command |
 | --- | --- |

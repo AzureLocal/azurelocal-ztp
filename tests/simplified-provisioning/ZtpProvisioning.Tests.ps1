@@ -21,11 +21,11 @@ BeforeAll {
     'TimeoutMinutes', 'Action', 'Remove', 'SharePath', 'Stage', 'SubscriptionId', 'ResourceGroupName', 'ParameterFile', 'VoucherPath', 'OsVersion',
     'SiteMode', 'Node', 'DeploymentName', 'AdminPassword', 'PollIntervalSeconds', 'RetryProvisionOs', 'ArcMachineNameMapPath', 'ExpectedMachineName',
     'Version', 'CacheDirectory', 'IncludePreview', 'MaxTrain', 'Oem', 'EventLogPath', 'VoucherTimeoutMinutes',
-    'SkipAzureCheck', 'ImageBuiltAt', 'ResetAt', 'Location', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
+    'SkipAzureCheck', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
     $paramBlock = ($names | ForEach-Object { "[object]`$$_" }) -join ', '
     foreach ($script in 'New-ZtpVirtualUsbImage.ps1', 'Start-MaintenanceBoot.ps1', 'Wait-ZtpVoucher.ps1', 'Mount-ZtpVirtualUsb.ps1', 'Publish-MaintenanceIso.ps1',
         'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Get-ZtpBootstrapIso.ps1', 'Wait-ZtpBootstrapComplete.ps1',
-        'Set-ZtpDeviceConfiguration.ps1', 'Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1') {
+        'Set-ZtpDeviceConfiguration.ps1', 'Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1', 'Invoke-ZtpSbeAndDrivers.ps1') {
         $body = @"
 [CmdletBinding(SupportsShouldProcess)]
 param($paramBlock)
@@ -51,6 +51,7 @@ if (`$global:ztpRunBehavior.ContainsKey('$script')) { & `$global:ztpRunBehavior[
             'Wait-ZtpBootstrapComplete.ps1'   = { param($p) foreach ($n in $p['NodeName']) { [pscustomobject]@{ Node = $n; State = 'ReadyForPortal'; Ready = $true; Evidence = 'ok'; VoucherSha256 = 'AB' } } }
             'New-ZtpHandoff.ps1'              = { param($p) if ($p['Execute']) { Set-Content -LiteralPath $p['HandoffPath'] -Value '{}' } }
             'Convert-ZtpHandoffToClusterInputs.ps1' = { param($p) Set-Content -LiteralPath $p['OutputPath'] -Value 'arc_machine_names: {}' }
+            'Invoke-ZtpSbeAndDrivers.ps1'     = { param($p) [pscustomobject]@{ Route = 'winrm_copy'; Mode = $(if ($p['Execute']) { 'Apply' } else { 'Plan' }); Status = $(if ($p['Execute']) { 'Applied' } else { 'Planned' }); Reason = ''; Command = 'stub'; ExitCode = 0 } }
             'Start-MaintenanceBoot.ps1'       = { param($p) if ($p['Execute']) { foreach ($n in $p['NodeName']) { [pscustomobject]@{ Node = $n; Image = "ztp-usb-$n.img"; WriteProtected = $false; Restarted = $true; ResetAt = [datetime]::UtcNow } } } }
             'Set-ZtpDeviceConfiguration.ps1'  = { param($p) if ($p['Execute']) { foreach ($n in $p['Node']) { [pscustomobject]@{ Node = $n; Mode = 'static'; Status = $(if ($n -eq 'node-01') { 'Changed' } else { 'Skipped' }); Adapter = 'eno1'; MacAddress = '00:00:5e:00:53:aa'; Address = $(if ($n -eq 'node-01') { '192.0.2.11' } else { '' }); MaintenanceAddress = $(if ($n -eq 'node-01') { '192.0.2.111' } else { '' }); Released = @() } } } else { 'PLAN: node-01: POST SetArcBootstrapDeviceConfiguration' } }
             'Set-ZtpManagementAddress.ps1'    = { param($p) if ($p['Execute']) { foreach ($n in $p['Node']) { [pscustomobject]@{ Node = $n; Mode = 'static'; Status = $(if ($n -eq 'node-01') { 'Changed' } else { 'AlreadySet' }); Adapter = '00000000-0000-0000-0000-000000000001'; AdapterName = 'Port1'; MacAddress = '00:00:5e:00:53:aa'; Address = "192.0.2.1$($n[-1])"; ExpectedAddress = "192.0.2.1$($n[-1])"; Released = @(if ($n -eq 'node-01') { 'Port3' }); Changes = @() } } } else { 'PLAN: node-01: ApplyConfiguration on Port1' } }
@@ -68,7 +69,7 @@ if (`$global:ztpRunBehavior.ContainsKey('$script')) { & `$global:ztpRunBehavior[
         $base = @{
             NodesFile = $script:nodesFile; SourcePath = 'D:\Media\provision-os.iso'; ImageDirectory = $script:images; ShareHost = '192.0.2.10'
             VoucherDirectory = $script:vouchers; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'
-            ParameterFile = 'main.parameters.json'; StageScriptRoot = $script:stubRoot; StatePath = $script:statePath
+            ParameterFile = 'main.parameters.json'; InfrastructureFile = (Join-Path $TestDrive 'infrastructure.yml'); StageScriptRoot = $script:stubRoot; StatePath = $script:statePath
             InformationAction = 'SilentlyContinue'; WarningAction = 'SilentlyContinue'; EventLogPath = (Join-Path $TestDrive 'events.jsonl'); HandoffPath = (Join-Path $TestDrive 'handoff.json')
             ClusterInputsPath = (Join-Path $TestDrive 'inputs.yaml'); Oem = 'Dell'
         }
@@ -127,12 +128,12 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         { & $script:invoke @{ Execute = $true; ConfirmNotClustered = $true; Confirm = $false } } | Should -Throw '*Boot*BmcCredential*'
     }
 
-    It 'runs Resolve (skipped) -> Media -> Boot -> Bootstrap -> Vouchers -> Device -> Azure -> Ready -> Network -> Restore -> Handoff in order and records every stage' {
+    It 'runs Resolve (skipped) -> Media -> Boot -> Bootstrap -> Vouchers -> Device -> Azure -> Ready -> Network -> Restore -> Handoff -> Sbe in order and records every stage' {
         $rows = & $script:invoke @{ Execute = $true; ConfirmNotClustered = $true; BmcCredential = $script:bmc; Confirm = $false }
         & $script:called | Should -Be @('New-ZtpVirtualUsbImage.ps1', 'Start-MaintenanceBoot.ps1', 'Wait-ZtpBootstrapComplete.ps1', 'Wait-ZtpVoucher.ps1', 'Publish-MaintenanceIso.ps1',
             'Set-ZtpDeviceConfiguration.ps1', 'Invoke-ZtpAzureProvisioning.ps1', 'Invoke-ZtpAzureProvisioning.ps1', 'Invoke-ZtpAzureProvisioning.ps1', 'Invoke-ZtpAzureProvisioning.ps1',
-            'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1')
-        @($rows | ForEach-Object Stage) | Should -Be @('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff')
+            'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1', 'Invoke-ZtpSbeAndDrivers.ps1')
+        @($rows | ForEach-Object Stage) | Should -Be @('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff', 'Sbe')
         @($global:ztpRunCalls | Where-Object Script -EQ 'Invoke-ZtpAzureProvisioning.ps1' | ForEach-Object { $_.Params.Stage }) | Should -Be @('Prereqs', 'Validate', 'Plan', 'Execute', 'Watch')
         $boot = $global:ztpRunCalls | Where-Object Script -EQ 'Start-MaintenanceBoot.ps1'
         $boot.Params.Restart | Should -BeTrue
@@ -141,7 +142,7 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         $test.Params.ResourceGroupName | Should -Be 'rg-iic-azl-01'
         $test.Params.ExpectedMachineName | Should -Be @('00000000-0000-0000-0000-000000000000-1', '00000000-0000-0000-0000-000000000000-2')
         $state = Get-Content $script:statePath -Raw | ConvertFrom-Json -AsHashtable
-        @($state.stages.Keys).Count | Should -Be 11
+        @($state.stages.Keys).Count | Should -Be 12
         $state.stages.Resolve.evidence | Should -Match 'skipped'
     }
 
@@ -305,7 +306,7 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
 
     It 'runs -From Network: Network, Restore (a no-op here) then Handoff' {
         $null = & $script:invoke @{ Execute = $true; From = 'Network'; Confirm = $false }
-        & $script:called | Should -Be @('Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1')
+        & $script:called | Should -Be @('Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1', 'Invoke-ZtpSbeAndDrivers.ps1')
         $state = Get-Content $script:statePath -Raw | ConvertFrom-Json -AsHashtable
         $state.stages.Restore.evidence | Should -Be 'nothing to restore: no bios_during_provisioning'
     }
@@ -324,7 +325,7 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         $state.biosOriginal['node-01']['Slot2'] | Should -Be 'Enabled'
         $global:ztpRunCalls.Clear()
         $null = & $script:invoke @{ Execute = $true; From = 'Restore'; ConfirmNotClustered = $true; BmcCredential = $script:bmc; Confirm = $false; NodesFile = $nodes; RestoreSettleMinutes = 0 }
-        & $script:called | Should -Be @('Restore-ZtpBios.ps1', 'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1')
+        & $script:called | Should -Be @('Restore-ZtpBios.ps1', 'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1', 'Invoke-ZtpSbeAndDrivers.ps1')
         $restore = $global:ztpRunCalls | Where-Object Script -EQ 'Restore-ZtpBios.ps1'
         $restore.Params.Original['node-01']['Slot2'] | Should -Be 'Enabled'
         $restore.Params.Credential | Should -Be $script:bmc
@@ -464,12 +465,46 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         $plan | Should -BeLike '*New-ZtpHandoff.ps1 *-ManagementAddressCheck <2 node result(s)>*'
     }
 
+    It 'Sbe is the last stage: it calls the toolkit stage script for the file and the handoff, applies with -Execute and records the route' {
+        $null = & $script:invoke @{ Execute = $true; ConfirmNotClustered = $true; BmcCredential = $script:bmc; Confirm = $false }
+        $call = $global:ztpRunCalls | Where-Object Script -EQ 'Invoke-ZtpSbeAndDrivers.ps1'
+        @($call).Count | Should -Be 1
+        $call.Params.InfrastructureFile | Should -Be (Join-Path $TestDrive 'infrastructure.yml')
+        $call.Params.HandoffPath | Should -Be (Join-Path $TestDrive 'handoff.json')
+        $call.Params.Node | Should -Be @('node-01', 'node-02')
+        $call.Params.Execute | Should -BeTrue
+        @($global:ztpRunCalls | ForEach-Object Script)[-1] | Should -Be 'Invoke-ZtpSbeAndDrivers.ps1'
+        $state = Get-Content $script:statePath -Raw | ConvertFrom-Json -AsHashtable
+        $state.stages.Sbe.data.route | Should -Be 'winrm_copy'
+        $state.stages.Sbe.evidence | Should -Match 'route winrm_copy'
+    }
+
+    It 'Sbe records a skipped route (hardware.sbe.delivery skip) as skipped, with the reason' {
+        $global:ztpRunBehavior['Invoke-ZtpSbeAndDrivers.ps1'] = { param($p) [pscustomobject]@{ Route = ''; Mode = 'None'; Status = 'Skipped'; Reason = 'hardware.sbe.delivery is skip'; Command = ''; ExitCode = 0 } }
+        $null = & $script:invoke @{ Execute = $true; Stage = 'Sbe'; Confirm = $false }
+        $state = Get-Content $script:statePath -Raw | ConvertFrom-Json -AsHashtable
+        $state.stages.Sbe.evidence | Should -BeLike 'skipped: hardware.sbe.delivery is skip*'
+    }
+
+    It 'Sbe stops the run when the toolkit call reports nothing, and needs the infrastructure file' {
+        $global:ztpRunBehavior['Invoke-ZtpSbeAndDrivers.ps1'] = { param($p) }
+        { & $script:invoke @{ Execute = $true; Stage = 'Sbe'; Confirm = $false } } | Should -Throw '*Sbe: the toolkit call reported no result*'
+        { & $script:invoke @{ Stage = 'Sbe'; InfrastructureFile = '<unset>' } } | Should -Throw '*Stage Sbe: no value for InfrastructureFile*'
+    }
+
+    It 'Sbe plans without -Execute: the stage script runs without Execute (the toolkit plans), nothing is recorded' {
+        $null = & $script:invoke @{ Stage = 'Sbe' }
+        $call = $global:ztpRunCalls | Where-Object Script -EQ 'Invoke-ZtpSbeAndDrivers.ps1'
+        $call.Params.ContainsKey('Execute') | Should -BeFalse
+        Test-Path $script:statePath | Should -BeFalse
+    }
+
     It 'ignores the SBE settings of an older settings file, with a note, instead of failing' {
         $config = Join-Path $TestDrive 'settings-old.json'
-        @{ NodesFile = $script:nodesFile; SourcePath = 'D:\Media\from-file.iso'; ImageDirectory = $script:images; ShareHost = '192.0.2.20'; VoucherDirectory = $script:vouchers; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'; ParameterFile = 'main.parameters.json'; Oem = 'Dell'; SbeModel = 'AX760'; SbeSolutionVersion = 'latest'; SbePackagePath = 'D:\sbe.zip' } | ConvertTo-Json | Set-Content -LiteralPath $config
+        @{ NodesFile = $script:nodesFile; SourcePath = 'D:\Media\from-file.iso'; ImageDirectory = $script:images; ShareHost = '192.0.2.20'; VoucherDirectory = $script:vouchers; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'; ParameterFile = 'main.parameters.json'; InfrastructureFile = 'infrastructure.yml'; Oem = 'Dell'; SbeModel = 'AX760'; SbeSolutionVersion = 'latest'; SbePackagePath = 'D:\sbe.zip' } | ConvertTo-Json | Set-Content -LiteralPath $config
         $out = (& $script:orchestrator -ConfigPath $config -StageScriptRoot $script:stubRoot -StatePath $script:statePath -WarningAction SilentlyContinue 6>&1 | ForEach-Object { "$_" }) -join "`n"
-        $out | Should -BeLike '*SbeModel in*ignored: SBE belongs to OS configuration.*'
-        $out | Should -BeLike '*SbePackagePath in*ignored: SBE belongs to OS configuration.*'
+        $out | Should -BeLike '*SbeModel in*ignored: the SBE comes from hardware.sbe of the infrastructure file.*'
+        $out | Should -BeLike '*SbePackagePath in*ignored: the SBE comes from hardware.sbe of the infrastructure file.*'
         (Get-Command $script:orchestrator).Parameters.Keys | Should -Not -Contain 'SbeModel'
     }
 
@@ -521,13 +556,13 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         $null = & $script:invoke @{ Execute = $true; ConfirmNotClustered = $true; BmcCredential = $script:bmc; Confirm = $false; NodeName = 'node-01' }
         $global:ztpRunCalls.Clear()
         $null = & $script:invoke @{ Execute = $true; From = 'Azure'; Confirm = $false; NodeName = 'node-01' }
-        (& $script:called | Select-Object -Unique) | Should -Be @('Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1')
+        (& $script:called | Select-Object -Unique) | Should -Be @('Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Set-ZtpManagementAddress.ps1', 'Restore-ZtpBios.ps1', 'New-ZtpHandoff.ps1', 'Convert-ZtpHandoffToClusterInputs.ps1', 'Invoke-ZtpSbeAndDrivers.ps1')
         { & $script:invoke @{ Execute = $true; From = 'Ready'; Confirm = $false } } | Should -Throw '*records nodes node-01*'
     }
 
     It 'reads its settings from -ConfigPath, lets a parameter win and rejects unknown keys' {
         $config = Join-Path $TestDrive 'settings.json'
-        @{ NodesFile = $script:nodesFile; SourcePath = 'D:\Media\from-file.iso'; ImageDirectory = $script:images; ShareHost = '192.0.2.20'; ImageNamePrefix = 'usb-'; Oem = 'Dell'; VoucherDirectory = $script:vouchers; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'; ParameterFile = 'main.parameters.json' } | ConvertTo-Json | Set-Content -LiteralPath $config
+        @{ NodesFile = $script:nodesFile; SourcePath = 'D:\Media\from-file.iso'; ImageDirectory = $script:images; ShareHost = '192.0.2.20'; ImageNamePrefix = 'usb-'; Oem = 'Dell'; VoucherDirectory = $script:vouchers; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'; ParameterFile = 'main.parameters.json'; InfrastructureFile = 'infrastructure.yml' } | ConvertTo-Json | Set-Content -LiteralPath $config
         $null = & $script:orchestrator -ConfigPath $config -SourcePath 'D:\Media\from-parameter.iso' -StageScriptRoot $script:stubRoot -StatePath $script:statePath -InformationAction SilentlyContinue -WarningAction SilentlyContinue
         $global:ztpRunCalls[0].Params.SourcePath | Should -Be 'D:\Media\from-parameter.iso'
         $global:ztpRunCalls[0].Params.ImageNamePrefix | Should -Be 'usb-'

@@ -10,7 +10,7 @@ Docs: [Prerequisites](../../docs/prerequisites.md), [Automated bootstrap](../../
 
 | Stage | Script | What it does |
 |-------|--------|--------------|
-| All | `Invoke-ZtpProvisioning.ps1` | Runs the stages below in order (Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff), checks each result before the next, records completed stages in a state file and resumes there (`-Stage`, `-From`, `-ResetState`). Settings from parameters or a JSON file (`-ConfigPath`). |
+| All | `Invoke-ZtpProvisioning.ps1` | Runs the stages below in order (Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff, Sbe), checks each result before the next, records completed stages in a state file and resumes there (`-Stage`, `-From`, `-ResetState`). Settings from parameters or a JSON file (`-ConfigPath`). |
 | Resolve | `Get-ZtpBootstrapIso.ps1` | Finds the newest published maintenance ISO (`aka.ms/aep/installeros/<YYMM>`, calendar rule, preview opt-in), downloads it with resume, verifies it (trust on first use) and writes `bootstrap-manifest.json`. |
 | Media | `Invoke-ZtpPrepareMedia.ps1` | Config-file driven: Resolve plus one verified image per node. No SBE on the media; the last stage side-loads it through the toolkit. |
 | Media | `New-ZtpVirtualUsbImage.ps1` | One raw `.img` per node: GPT, one FAT32 partition labelled `CDROM`, maintenance ISO contents, optional `edgeuser` hash. |
@@ -30,6 +30,7 @@ Docs: [Prerequisites](../../docs/prerequisites.md), [Automated bootstrap](../../
 | Restore | `Restore-ZtpBios.ps1` | Sets each BIOS value changed for the install only (`bios_during_provisioning`) back to `hardware.bios`, or to the value saved before Boot; PATCH `OnReset`, restart through Redfish, wait until the BIOS reports it. The orchestrator then waits until every machine is Connected and ready to cluster again. Does nothing without `bios_during_provisioning`. |
 | Handoff | `New-ZtpHandoff.ps1` | `ztp-handoff.json`, schema 2: what Azure generated during ZTP. Subscription, resource group, site, `solution.vsrVersion` (the build installed), and per node the edge machine and Arc machine names and IDs, `ready`, `managementAddressVerified` with its reason, `biosRestored`, `managementMode`, and `networkAdapters[]` (every port as Azure reports it after the install, matched by MAC to the file). Prints a table of the ports per node. The ISO details and the timestamps are in the state file, the stage evidence and the event log. |
 | Handoff | `Convert-ZtpHandoffToClusterInputs.ps1` | The infrastructure.yml patch for the cluster deployment: `nodes[].arc_machine_name` and `deployment.solution_version`, printed as YAML or JSON (`-Only nodes, deployment`). With `-InfrastructureFile <infrastructure.yml>` it writes them into that file with the toolkit's `AzlInfrastructureEdit` (a backup first, comments and order kept, `-WhatIf` to preview). Reads handoff schema 2 and 1; a schema 1 `sbe` block is ignored. |
+| Sbe | `Invoke-ZtpSbeAndDrivers.ps1` | The last stage. Works out the route with the toolkit's `Resolve-AzlSbeDeliveryRoute` from `hardware.sbe` of `-InfrastructureFile` (`winrm_copy` default when a package is configured, `node_pull`, or `skip`/`none` = skipped) and runs the toolkit's `Invoke-AzureLocalOsConfiguration.ps1` for the `Sbe` and `Drivers` steps with the handoff. Plan mode of the toolkit without `-Execute` and with `-WhatIf`; Apply with `-Execute`. Nothing is hardcoded.
 | Monitor | `Start-ZtpMonitor.ps1` | Writes a Sonar config for the event file and the edge machines and starts AzureLocal Sonar. |
 
 ## BMC tools
@@ -50,7 +51,7 @@ Shared code (dot-sourced, no secrets in output): `ZtpVirtualUsb.Common.ps1` (ima
 - **Explicit inputs.** No hidden environment lookups. Nodes come from `-Nodes` or `-NodesFile`, the BMC account from `-Credential`, Azure values from script parameters and the parameters file.
 - **Plan by default.** `-Execute` is required to change hardware or Azure. `-Restart` is refused without `-ConfirmNotClustered`. A `ProvisionOs` retry needs both `-RetryProvisionOs` and `-Execute`.
 - **Secrets stay in memory.** BMC passwords, the share password, the administrator password and the vouchers are never printed or written, except the voucher to `<serial>.pem`.
-- **Each stage is callable alone** with explicit parameters, so an orchestrator can call them in order (Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff).
+- **Each stage is callable alone** with explicit parameters, so an orchestrator can call them in order (Resolve, Media, Boot, Bootstrap, Vouchers, Device, Azure, Ready, Network, Restore, Handoff, Sbe).
 
 ## Examples
 

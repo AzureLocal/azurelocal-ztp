@@ -50,6 +50,7 @@
     "ShareAccountName": { "type": "string", "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$", "description": "Boot and Vouchers: the local account the BMCs sign in to the share with. Empty = svc-ztp-media." },
     "MaintenancePort": { "type": "integer", "minimum": 0, "maximum": 65535, "default": 0, "description": "Device: TCP port of the maintenance environment's Configurator service. 0 = 20001." },
     "MaintenanceUser": { "type": "string", "description": "Device: the Configurator service's user name. Empty = edgeuser." },
+    "InfrastructureFile": { "type": "string", "description": "Sbe stage: the infrastructure.yml (schema 5) whose hardware.sbe the toolkit reads." },
     "HandoffPath": { "type": "string", "default": "./ztp-handoff.json" },
     "ClusterInputsPath": { "type": "string", "default": "./ztp-cluster-inputs.yaml", "description": ".yaml or .json" },
     "StatePath": { "type": "string", "default": "./ztp-provisioning.state.json" }

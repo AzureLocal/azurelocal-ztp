@@ -1,15 +1,16 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Zero-touch provisioning of Azure Local machines, end to end: Resolve -> Media -> Boot -> Bootstrap -> Vouchers -> Device -> Azure -> Ready -> Network -> Restore -> Handoff.
+Zero-touch provisioning of Azure Local machines, end to end: Resolve -> Media -> Boot -> Bootstrap -> Vouchers -> Device -> Azure -> Ready -> Network -> Restore -> Handoff -> Sbe.
 .DESCRIPTION
 One orchestrator over the stage scripts in this folder. Every input is a parameter, or a key of the same name in a JSON
 settings file (-ConfigPath; see config/simplified-provisioning/ztp-provisioning.example.json). A parameter wins over the
 file; nothing is hardcoded.
   Resolve   Get-ZtpBootstrapIso.ps1: finds, downloads and verifies the newest maintenance ISO into -BootstrapCacheDirectory;
             its version, URL and SHA256 go to the stage evidence. Runs only when -BootstrapCacheDirectory is set; otherwise
-            -SourcePath must name the ISO and the stage is recorded as skipped. ZTP doesn't resolve or stage an SBE: the OS
-            install discovers its own (the ProvisionOs job's SBEDiscoveryDownload step), and staging one is OS configuration.
+            -SourcePath must name the ISO and the stage is recorded as skipped. The SBE is not on the media: the last stage
+            (Sbe) side-loads it. The OS install also discovers an SBE of its own (the ProvisionOs job's SBEDiscoveryDownload
+            step), which does not replace the side-load.
   Media     New-ZtpVirtualUsbImage.ps1 -NodeName: one virtual-USB image per node (<ImageNamePrefix><node>.img in
             -ImageDirectory) from the maintenance ISO (-SourcePath), GPT with one FAT32 partition labelled CDROM.
   Boot      Start-MaintenanceBoot.ps1: sets each node's BIOS attributes from the node list's bios first (Set-ZtpBios.ps1:
@@ -55,12 +56,19 @@ file; nothing is hardcoded.
             values Restore set back); Convert-ZtpHandoffToClusterInputs.ps1 writes -ClusterInputsPath (the patch for
             infrastructure.yml: nodes[].arc_machine_name and deployment.solution_version; run it with -InfrastructureFile to
             apply it). Nothing is clustered here.
-ZTP ends here: each machine is Provisioned in Azure and Arc-connected, and the handoff says whether its management address
-is verified on the management port (by MAC). OS configuration (the static management address by MAC, OEM drivers, the SBE
-in C:\SBE, DHCP and the gateway off on the other ports, DNS and time, the deployment admin) comes next, before Validate and Deploy: azurelocal-toolkit Phase 03, documented at
+  Sbe       The last stage. Invoke-ZtpSbeAndDrivers.ps1 calls the azurelocal-toolkit (Invoke-AzureLocalOsConfiguration.ps1,
+            steps Sbe and Drivers, with the handoff) to side-load the OEM SBE into C:\SBE on each node and install the network
+            drivers. The route is the toolkit's own answer (Resolve-AzlSbeDeliveryRoute) to hardware.sbe.delivery of
+            -InfrastructureFile: winrm_copy (default when a package is configured), node_pull, or skip/none (the stage is
+            recorded as skipped). The vendor package must already be on the share (hardware.sbe.source_path). Without
+            -Execute, and with -WhatIf, the toolkit runs in Plan mode and changes nothing.
+ZTP ends here: each machine is Provisioned in Azure and Arc-connected, has the SBE and network drivers (unless the route is
+skip), and the handoff says whether its management address is verified on the management port (by MAC). OS configuration (the
+static management address by MAC, the SBE check, DHCP and the gateway off on the other ports, DNS and time, the deployment
+admin) comes next, before Validate and Deploy: azurelocal-toolkit Phase 03, documented at
 https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/.
 Plan by default: without -Execute the stage table and the command of every stage are printed, and the next stage shows its
-own plan (Media, Boot, Device, Azure, Network and Restore have a plan mode; Vouchers and Ready are waits). Nothing changes.
+own plan (Media, Boot, Device, Azure, Network, Restore and Sbe have a plan mode; Vouchers and Ready are waits). Nothing changes.
 With -Execute each stage runs, its result is checked (an image per node, every node booted read-write, a valid voucher per
 node, deployment accepted, every node ready and its Arc machine verified) and recorded in the state file; the next stage
 starts only after that. A rerun resumes at the first stage that did not complete. -Stage runs one stage again; -From runs
@@ -99,8 +107,10 @@ Bootstrap: budget until a valid voucher appears.
 Bootstrap: do not check the Azure prerequisites (feature, providers, catalog).
 .PARAMETER Location
 Bootstrap: region of the catalog check (preview: eastus).
+.PARAMETER InfrastructureFile
+Sbe: the infrastructure.yml (schema 5); the toolkit reads hardware.sbe from it. Invoke-ZtpEnvironment.ps1 writes it into the settings file.
 .PARAMETER HandoffPath
-Handoff: ztp-handoff.json.
+Handoff: ztp-handoff.json (also read by the Sbe stage).
 .PARAMETER ClusterInputsPath
 Handoff: the infrastructure.yml patch (nodes[].arc_machine_name, deployment.solution_version) for the cluster deployment (.yaml or .json).
 .PARAMETER ImageDirectory
@@ -200,8 +210,8 @@ Change the machines, this host's share and Azure. Without it only the plan is sh
 #>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
-    [ValidateSet('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff', 'All')][string]$Stage = 'All',
-    [ValidateSet('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff')][string]$From,
+    [ValidateSet('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff', 'Sbe', 'All')][string]$Stage = 'All',
+    [ValidateSet('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff', 'Sbe')][string]$From,
     [string]$ConfigPath,
     [string]$NodesFile,
     [string[]]$NodeName,
@@ -216,6 +226,7 @@ param(
     [ValidateRange(1, 1440)][int]$BootstrapVoucherTimeoutMinutes = 90,
     [switch]$SkipAzureCheck,
     [string]$Location = 'eastus',
+    [string]$InfrastructureFile,
     [string]$HandoffPath = (Join-Path (Get-Location) 'ztp-handoff.json'),
     [string]$ClusterInputsPath = (Join-Path (Get-Location) 'ztp-cluster-inputs.yaml'),
     [string]$ImageDirectory,
@@ -265,7 +276,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ZtpVirtualUsb.Common.ps1')
 . (Join-Path $PSScriptRoot 'ZtpEvents.Common.ps1')
 
-$order = @('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff')
+$order = @('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff', 'Sbe')
 function Write-ZtpRunLog {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message, [ValidateSet('Info', 'Warning')][string]$Level = 'Info')
     $line = "[$([datetime]::UtcNow.ToString('HH:mm:ss'))Z] [ztp] $Message"
@@ -274,17 +285,17 @@ function Write-ZtpRunLog {
 
 # ------------------------------------------------------------------ settings: parameter > -ConfigPath > default
 $settable = @('BootstrapCacheDirectory', 'BootstrapVersion', 'IncludePreview', 'MaxBootstrapTrain', 'Oem',
-    'EventLogPath', 'BootstrapTimeoutMinutes', 'BootstrapVoucherTimeoutMinutes', 'SkipAzureCheck', 'Location', 'HandoffPath', 'ClusterInputsPath',
+    'EventLogPath', 'BootstrapTimeoutMinutes', 'BootstrapVoucherTimeoutMinutes', 'SkipAzureCheck', 'Location', 'InfrastructureFile', 'HandoffPath', 'ClusterInputsPath',
     'NodesFile', 'NodeName', 'SourcePath', 'ImageDirectory', 'ImageNamePrefix', 'ShareHost', 'ShareName', 'VoucherDirectory',
     'VoucherFolder', 'VoucherWaitMinutes', 'RfsWriteAttribute', 'SkipCertificateCheck', 'KeepShare', 'SubscriptionId', 'ResourceGroupName',
     'ParameterFile', 'OsVersion', 'SiteMode', 'DeploymentName', 'ArcMachineNameMapPath', 'ReadyTimeoutMinutes', 'PollIntervalSeconds', 'DeviceTimeoutMinutes', 'NetworkTimeoutMinutes', 'ApplyThroughAzure', 'RestoreSettleMinutes', 'BiosTimeoutMinutes', 'BootstrapStallMinutes', 'AdaptersTimeoutMinutes', 'ImageSizeGB', 'ShareAccountName', 'MaintenancePort', 'MaintenanceUser', 'StatePath')
-# Settings of the SBE selection ZTP no longer does: an older settings file may still carry them.
+# Settings of the old SBE selection (model, family, version, package path): the SBE now comes from hardware.sbe of the infrastructure file.
 $retired = @('SbeModel', 'SbeFamily', 'SbeSolutionVersion', 'SbePackagePath')
 if ($ConfigPath) {
     $settings = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json -AsHashtable
     foreach ($key in $settings.Keys) {
         if ($key -eq '$schema') { continue }
-        if ($key -in $retired) { Write-ZtpRunLog "$key in ${ConfigPath} ignored: SBE belongs to OS configuration."; continue }
+        if ($key -in $retired) { Write-ZtpRunLog "$key in ${ConfigPath} ignored: the SBE comes from hardware.sbe of the infrastructure file."; continue }
         if ($key -notin $settable) { throw "Unknown key '$key' in $ConfigPath. Keys: $($settable -join ', ')." }
         if ($PSBoundParameters.ContainsKey($key)) { continue }
         $value = $settings[$key]
@@ -444,6 +455,14 @@ function Get-ZtpStageCall {
             $c = [ordered]@{ HandoffPath = $HandoffPath; OutputPath = $ClusterInputsPath; Format = $(if ($ClusterInputsPath -like '*.json') { 'Json' } else { 'Yaml' }) }
             $calls.Add([pscustomobject]@{ Script = 'Convert-ZtpHandoffToClusterInputs.ps1'; Parameters = $c })
         }
+        'Sbe' {
+            # The last stage: the toolkit side-loads the SBE and installs the drivers (Invoke-ZtpSbeAndDrivers.ps1). Without
+            # -Execute it runs the toolkit's Plan mode. The handoff is passed once it exists.
+            $p = [ordered]@{ InfrastructureFile = $InfrastructureFile; Node = $NodeName }
+            if ($HandoffPath -and (Test-Path -LiteralPath $HandoffPath -PathType Leaf)) { $p.HandoffPath = $HandoffPath }
+            & $act $p
+            $calls.Add([pscustomobject]@{ Script = 'Invoke-ZtpSbeAndDrivers.ps1'; Parameters = $p })
+        }
         'Media' {
             $p = [ordered]@{ SourcePath = $SourcePath; NodeName = $NodeName; OutputDirectory = $ImageDirectory; ImageNamePrefix = $ImageNamePrefix }
             if ($ImageSizeGB) { $p.SizeBytes = [long]$ImageSizeGB * 1GB }
@@ -579,6 +598,7 @@ function Assert-ZtpStageInput {
         'Device' { $need.ParameterFile = $ParameterFile }
         'Network' { $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName; $need.ParameterFile = $ParameterFile }
         'Handoff' { $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName }
+        'Sbe' { $need.InfrastructureFile = $InfrastructureFile }
         'Restore' { if ($ForExecute -and @(Get-ZtpRestoreNeed).Count) { $need.BmcCredential = $BmcCredential; $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName; $need.ParameterFile = $ParameterFile; $need.VoucherDirectory = $VoucherDirectory } }
         'Media' { if (-not $BootstrapCacheDirectory) { $need.SourcePath = $SourcePath }; $need.ImageDirectory = $ImageDirectory }
         'Boot' { $need.Oem = $Oem; $need.ImageDirectory = $ImageDirectory; $need.ShareHost = $ShareHost; if ($ForExecute) { $need.BmcCredential = $BmcCredential } }
@@ -607,7 +627,7 @@ if (-not $Execute) {
     $SourcePath = $planSourcePath
     $next = @($run | Where-Object { $_ -ne 'Resolve' -or $BootstrapCacheDirectory })[0]
     if ($run[0] -eq 'Resolve' -and -not $BootstrapCacheDirectory) { Write-ZtpRunLog "Resolve is skipped: no BootstrapCacheDirectory, so -SourcePath ($SourcePath) is used as it is." }
-    if ($next -in 'Resolve', 'Media', 'Boot', 'Device', 'Azure', 'Network', 'Restore') {
+    if ($next -in 'Resolve', 'Media', 'Boot', 'Device', 'Azure', 'Network', 'Restore', 'Sbe') {
         Write-ZtpRunLog "Plan of the next stage ($next), from its own script:"
         try { foreach ($call in (Get-ZtpStageCall -Name $next)) { Invoke-ZtpStageScript -Call $call | Where-Object { $_ -is [string] } } }
         catch { Write-ZtpRunLog "The $next stage would fail now: $($_.Exception.Message)" -Level Warning }
@@ -731,6 +751,12 @@ foreach ($name in $run) {
             foreach ($path in $HandoffPath, $ClusterInputsPath) { if (-not (Test-Path -LiteralPath $path)) { throw "Handoff: $path was not written." } }
             $evidence = "handoff $HandoffPath; cluster inputs $ClusterInputsPath"
         }
+        'Sbe' {
+            $rows = @(Invoke-ZtpStageScript -Call $calls[0] | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['Route'] -and $_.PSObject.Properties['Status'] })
+            if ($rows.Count -ne 1) { throw 'Sbe: the toolkit call reported no result.' }
+            $evidence = if ($rows[0].Status -eq 'Skipped') { "skipped: $($rows[0].Reason)" } else { "SBE side-loaded and network drivers installed through the toolkit, route $($rows[0].Route)" }
+            $data = @{ route = [string]$rows[0].Route; status = [string]$rows[0].Status }
+        }
         'Media' {
             $mediaStartedAt = [datetime]::UtcNow
             $rows = @(Invoke-ZtpStageScript -Call $calls[0] | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['ImagePath'] })
@@ -828,8 +854,9 @@ foreach ($name in $run) {
     Write-ZtpRunLog "Stage $name completed in $minutes min: $evidence"
     $results.Add([pscustomobject]@{ Stage = $name; Result = 'Completed'; Minutes = $minutes; Evidence = $evidence })
 }
-if ('Handoff' -in $run) {
+if ('Handoff' -in $run -and 'Sbe' -notin $run) { Write-ZtpRunLog 'The handoff is written. The last stage (Sbe: the SBE side-load and network drivers, through the toolkit) has not run in this run.' }
+if ('Sbe' -in $run) {
     Write-ZtpRunLog "ZTP is done: the machines are Provisioned and Arc-connected, with the management address on the management port. $HandoffPath has the Arc machine names and IDs; $ClusterInputsPath is the infrastructure.yml patch (nodes[].arc_machine_name, deployment.solution_version); apply it with Convert-ZtpHandoffToClusterInputs.ps1 -HandoffPath $HandoffPath -InfrastructureFile <infrastructure.yml>."
-    Write-ZtpRunLog 'Next: OS configuration (OEM drivers, the SBE in C:\SBE, DHCP off on the other ports, DNS and time, the deployment admin), then Validate and Deploy. ZTP does none of these. See https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/. Hardware must not be clustered by this repository.'
+    Write-ZtpRunLog 'Next: OS configuration (the static management address by MAC, the SBE check in C:\SBE, DHCP off on the other ports, DNS and time, the deployment admin), then Validate and Deploy. ZTP does not do these. See https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/. Hardware must not be clustered by this repository.'
 }
 $results.ToArray()

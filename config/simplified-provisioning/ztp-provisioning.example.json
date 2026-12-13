@@ -35,6 +35,7 @@
   "ShareAccountName": "svc-ztp-media",
   "MaintenancePort": 20001,
   "MaintenanceUser": "edgeuser",
+  "InfrastructureFile": "./infrastructure.yml",
   "HandoffPath": "./ztp-handoff.json",
   "ClusterInputsPath": "./ztp-cluster-inputs.yaml",
   "StatePath": "./ztp-provisioning.state.json"

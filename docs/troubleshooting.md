@@ -19,7 +19,7 @@ Unless a row cites Learn, the behavior below was **proven on Dell AX-760 / iDRAC
 | The Arc machine has a device ID for a name | [Arc machine names](#arc-machine-names) |
 | An unexpected adapter with a `169.254.0.x` address | [The Remote NDIS adapter](#the-remote-ndis-adapter) |
 | Validate complains about inbox drivers or several default gateways (or about an empty `C:\SBE`, when the last stage was skipped or `hardware.sbe.delivery` is `skip`) | [Node state after the OS install](#node-state-after-the-os-install) |
-| `Note: <key> ignored: SBE belongs to OS configuration.` | [SBE settings are ignored](#sbe-settings-are-ignored) |
+| `Note: <key> ignored: the SBE comes from hardware.sbe of the infrastructure file.` | [SBE settings are ignored](#sbe-settings-are-ignored) |
 | Deploy fails with `ParentResourceNotFound` | [Deploy on build 2690](#deploy-fails-with-parentresourcenotfound-on-build-2690) |
 | A job that's running again still carries an error | [Stale error after a resubmit](#stale-error-after-a-resubmit) |
 | The machine keeps reinstalling the maintenance environment | [USB boot loop](#usb-boot-loop) |
@@ -184,7 +184,7 @@ Learn's portal steps say to "Provide the machine name as the Azure Arc resource 
 
 ## SBE settings are ignored
 
-**What you see.** The orchestrator prints `<key> in <file> ignored: SBE belongs to OS configuration.` for an older settings file with `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath`.
+**What you see.** The orchestrator prints `<key> in <file> ignored: the SBE comes from hardware.sbe of the infrastructure file.` for an older settings file with `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath`.
 
 **What to do.** Nothing. These retired settings-file keys are not read; the run goes on. Remove them when you like. The SBE comes from `hardware.sbe` in the infrastructure file, and `hardware.sbe.delivery` picks the route (`winrm_copy` default, `node_pull`, or `skip` as an explicit opt-out).
 

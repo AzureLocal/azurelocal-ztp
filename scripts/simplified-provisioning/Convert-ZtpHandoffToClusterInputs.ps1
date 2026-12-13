@@ -18,7 +18,7 @@ without a deployment block gets one at the end. Nothing is written when a node o
 cannot be set: the run stops and lists them. -WhatIf shows the change without writing it.
 
 Reads handoff schema 2 (New-ZtpHandoff.ps1 now) and schema 1 (before ZTP ended at the Network stage); a schema 1 handoff's
-sbe block is ignored, because ZTP carries no SBE.
+sbe block is ignored: the SBE comes from hardware.sbe of the infrastructure file, which the last stage (Sbe) hands to the toolkit.
 .PARAMETER HandoffPath
 ztp-handoff.json from New-ZtpHandoff.ps1.
 .PARAMETER Format

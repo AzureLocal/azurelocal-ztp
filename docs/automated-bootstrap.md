@@ -29,7 +29,7 @@ Connect-AzAccount
 
 Set `RfsWriteAttribute` to `true` for iDRAC 7.30 (see [iDRAC quirks](troubleshooting.md#idrac-quirks)). The example file has it `true`.
 
-An older settings file can still carry `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath`. The run accepts them and prints one line per key, for example `SbePackagePath in ./ztp-provisioning.json ignored: SBE belongs to OS configuration.` Any other unknown key stops the run.
+An older settings file can still carry `SbeModel`, `SbeFamily`, `SbeSolutionVersion` or `SbePackagePath`. The run accepts them and prints one line per key, for example `SbePackagePath in ./ztp-provisioning.json ignored: the SBE comes from hardware.sbe of the infrastructure file.` Any other unknown key stops the run.
 
 ## Stages and their scripts
 

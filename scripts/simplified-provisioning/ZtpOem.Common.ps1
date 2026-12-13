@@ -5,8 +5,8 @@ Shared helpers for the OEM layer (dot-sourced by Wait-ZtpBootstrapComplete.ps1 a
 .DESCRIPTION
 OEM data lives in config/oem/<oem>.json: the BMC kind, its manager and system IDs, the virtual-media slot, the log services
 and the signal patterns the Bootstrap watch reads, and how the Boot stage boots the USB-stick slot once on a BMC without a
-Usb override target (bmc.usbBootOnce). Adding an OEM is adding a file. ZTP carries no SBE: the OS install
-discovers its own, and staging one is OS configuration, so the OEM files hold no SBE settings.
+Usb override target (bmc.usbBootOnce). Adding an OEM is adding a file. The SBE is the toolkit's: the last stage (Sbe)
+side-loads it from hardware.sbe of the infrastructure file, so the OEM files hold no SBE settings.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
