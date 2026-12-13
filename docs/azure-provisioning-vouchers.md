@@ -86,6 +86,12 @@ With `-Execute` the run continues with:
 1. **Execute**: writes the administrator secret only if it is missing (from `-AdminPassword`, in memory; an existing secret is never touched and a missing one without `-AdminPassword` stops the run), then submits the deployment and waits until ARM has accepted it. It refuses to submit if any voucher is missing.
 2. **Watch**: `Wait-ZtpMachineReady.ps1` polls each edge machine and its `ProvisionOs` job, prints each stage and step change once, and returns only when every node is ready to cluster. Then `Update-ArcMachineNames.ps1` writes the Arc name map.
 
+   **How long it takes.** The Ready stage can take well over an hour. In one run with a retry it took 88 minutes; two nodes took about 1.5 to 2 hours from the start of the run to Ready to cluster. The default wait is 180 minutes (`provisioning.simplified.timeouts.ready_minutes`, `-ReadyTimeoutMinutes`).
+
+   **A first failure is normal, and ZTP retries once.** A node's `ProvisionOs` job can fail once with a retryable code while another node passes the same step. ZTP resubmits the job itself (`retry 1 of 1` in the run log) and the second attempt normally passes. Learn says the service doesn't retry on its own, so the resubmit is ZTP's ([Learn: reattempt a failed OS provisioning](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#reattempt-a-failed-os-provisioning)).
+
+   **Error 5901.** The most common first failure is error 5901 at the step `SetupHybridComputeRP`: the node could not read or update its Azure registration. If the retry also fails, check the node's outbound path to Azure first (TCP 443 and 80 to the endpoints in [Learn's firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements), no HTTPS inspection, the proxy or gateway path the file names), then read [5901 and the automatic resubmit](troubleshooting.md#_5901-at-setuphybridcomputerp-and-the-automatic-resubmit) and run again with `-From Ready`.
+
 You can resume or run a stage alone: `-Stage Watch` follows an interrupted run and never submits the deployment.
 
 ## Wait for ready
