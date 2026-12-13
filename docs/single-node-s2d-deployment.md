@@ -1,5 +1,7 @@
 # Single-Node Storage Spaces Direct Deployment Guide
 
+> **Out of scope for ZTP, kept for reference.** ZTP ends at the handoff: machines Provisioned in Azure and Arc-connected. This guide describes a cluster build that comes after that point, and is not maintained as part of the ZTP automation. For the steps after the handoff use [OS configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/) and Microsoft's [Azure Local deployment documentation](https://learn.microsoft.com/azure/azure-local/deploy/deployment-introduction). The step numbers and values below may be out of date.
+
 ## Overview
 
 Complete deployment guide for transforming a server into a single-node Storage Spaces Direct cluster.
