@@ -454,6 +454,8 @@ function Get-ZtpStageCall {
             if ($network.Count) { $p.ManagementAddressCheck = $network }
             # The BIOS values the Restore stage set back, per node.
             if ($state['stages'].Contains('Restore') -and $state['stages']['Restore'] -is [System.Collections.IDictionary] -and $state['stages']['Restore'].Contains('data') -and $state['stages']['Restore']['data'] -and $state['stages']['Restore']['data']['restored'] -is [System.Collections.IDictionary] -and $state['stages']['Restore']['data']['restored'].Count) { $p.RestoredBios = $state['stages']['Restore']['data']['restored'] }
+            # Unmount the virtual media last and report it per node (needs the BMC login; without it the handoff says not checked).
+            if ($BmcCredential) { $p.BmcCredential = $BmcCredential; $p.ImageNamePrefix = $ImageNamePrefix; $p.EventLogPath = $EventLogPath; if ($SkipCertificateCheck) { $p.SkipCertificateCheck = $true } }
             & $actPlain $p
             $calls.Add([pscustomobject]@{ Script = 'New-ZtpHandoff.ps1'; Parameters = $p })
             $c = [ordered]@{ HandoffPath = $HandoffPath; OutputPath = $ClusterInputsPath; Format = $(if ($ClusterInputsPath -like '*.json') { 'Json' } else { 'Yaml' }) }
@@ -761,6 +763,17 @@ foreach ($name in $run) {
             if ($rows.Count -ne 1) { throw 'Sbe: the toolkit call reported no result.' }
             $evidence = if ($rows[0].Status -eq 'Skipped') { "skipped: $($rows[0].Reason)" } else { "SBE side-loaded and network drivers installed through the toolkit, route $($rows[0].Route)" }
             $data = @{ route = [string]$rows[0].Route; status = [string]$rows[0].Status }
+            # Per node: an event a monitor follows, and the result in the handoff (written before this stage), so the next tool
+            # can see whether the SBE and drivers step ran for the node, by which route, and with what result.
+            $sbeResult = [ordered]@{ route = [string]$rows[0].Route; status = [string]$rows[0].Status; reason = [string]$rows[0].Reason; completedUtc = [datetime]::UtcNow.ToString('o'); by = 'azurelocal-toolkit' }
+            foreach ($node in $NodeName) {
+                Write-ZtpEvent -Path $EventLogPath -Node $node -State "SbeAndDrivers$($rows[0].Status)" -Evidence $evidence -NextAction '' -Stage 'Sbe'
+            }
+            if ($HandoffPath -and (Test-Path -LiteralPath $HandoffPath -PathType Leaf)) {
+                $handoffObject = Get-Content -LiteralPath $HandoffPath -Raw | ConvertFrom-Json -AsHashtable -Depth 30
+                foreach ($entry in @($handoffObject['nodes'])) { if ($entry -is [System.Collections.IDictionary] -and [string]$entry['name'] -in $NodeName) { $entry['sbeAndDrivers'] = $sbeResult } }
+                $handoffObject | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $HandoffPath -Encoding utf8NoBOM
+            }
         }
         'Media' {
             $mediaStartedAt = [datetime]::UtcNow

@@ -21,7 +21,7 @@ BeforeAll {
     'TimeoutMinutes', 'Action', 'Remove', 'SharePath', 'Stage', 'SubscriptionId', 'ResourceGroupName', 'ParameterFile', 'VoucherPath', 'OsVersion',
     'SiteMode', 'Node', 'DeploymentName', 'AdminPassword', 'PollIntervalSeconds', 'RetryProvisionOs', 'ArcMachineNameMapPath', 'ExpectedMachineName',
     'Version', 'CacheDirectory', 'IncludePreview', 'MaxTrain', 'Oem', 'EventLogPath', 'VoucherTimeoutMinutes',
-    'SkipAzureCheck', 'AllowedSourceAddress', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
+    'SkipAzureCheck', 'AllowedSourceAddress', 'BmcCredential', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
     $paramBlock = ($names | ForEach-Object { "[object]`$$_" }) -join ', '
     foreach ($script in 'New-ZtpVirtualUsbImage.ps1', 'Start-MaintenanceBoot.ps1', 'Wait-ZtpVoucher.ps1', 'Mount-ZtpVirtualUsb.ps1', 'Publish-MaintenanceIso.ps1',
         'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Get-ZtpBootstrapIso.ps1', 'Wait-ZtpBootstrapComplete.ps1',
@@ -416,7 +416,7 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         # The ISO details stay with the run (state, stage evidence, event log); the handoff gets none of them.
         $handoff = $global:ztpRunCalls | Where-Object Script -EQ 'New-ZtpHandoff.ps1'
         $handoff.Params.Keys | Should -Not -Contain 'BootstrapManifestPath'
-        $handoff.Params.Keys | Should -Not -Contain 'EventLogPath'
+        $handoff.Params.Keys | Should -Not -Contain 'BootstrapVersion'
         $state = Get-Content $script:statePath -Raw | ConvertFrom-Json -AsHashtable
         $state.stages.Resolve.data.bootstrapVersion | Should -Be '10.2610.0.3061'
         $state.stages.Resolve.data.bootstrapUrl | Should -Be 'https://example.invalid/roe-2610.zip'
@@ -477,6 +477,22 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         $state = Get-Content $script:statePath -Raw | ConvertFrom-Json -AsHashtable
         $state.stages.Sbe.data.route | Should -Be 'winrm_copy'
         $state.stages.Sbe.evidence | Should -Match 'route winrm_copy'
+    }
+
+    It 'Sbe adds its result to each node of the handoff and emits a per-node event a monitor can follow' {
+        $handoff = Join-Path $TestDrive 'handoff.json'
+        Set-Content -LiteralPath $handoff -Value (@{ schemaVersion = 2; nodes = @(@{ name = 'node-01'; ready = $true }, @{ name = 'node-02'; ready = $true }, @{ name = 'node-09'; ready = $true }) } | ConvertTo-Json -Depth 5)
+        $events = Join-Path $TestDrive 'events-sbe.jsonl'
+        Remove-Item -LiteralPath $events -ErrorAction SilentlyContinue
+        $null = & $script:invoke @{ Execute = $true; Stage = 'Sbe'; Confirm = $false; EventLogPath = $events }
+        $h = Get-Content $handoff -Raw | ConvertFrom-Json
+        ($h.nodes | Where-Object name -EQ 'node-01').sbeAndDrivers.status | Should -Be 'Applied'
+        ($h.nodes | Where-Object name -EQ 'node-01').sbeAndDrivers.route | Should -Be 'winrm_copy'
+        ($h.nodes | Where-Object name -EQ 'node-02').sbeAndDrivers.by | Should -Be 'azurelocal-toolkit'
+        ($h.nodes | Where-Object name -EQ 'node-09').PSObject.Properties.Name | Should -Not -Contain 'sbeAndDrivers' -Because 'only the nodes of this run are touched'
+        $e = @(Get-Content $events | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object state -Like 'SbeAndDrivers*')
+        $e.node | Should -Be @('node-01', 'node-02')
+        $e[0].state | Should -Be 'SbeAndDriversApplied'
     }
 
     It 'Sbe records a skipped route (hardware.sbe.delivery skip) as skipped, with the reason' {
@@ -620,6 +636,13 @@ Describe 'Invoke-ZtpProvisioning.ps1 settings that used to be fixed in the stage
         $device.Port | Should -Be 20011
         $device.UserName | Should -Be 'iic-user'
         ($global:ztpRunCalls | Where-Object Script -EQ 'Wait-ZtpBootstrapComplete.ps1').Params.StallMinutes | Should -Be 45
+    }
+
+    It 'hands the BMC login and the event file to the Handoff stage so it can unmount the media and report it' {
+        $null = & $script:invoke @{ Execute = $true; ConfirmNotClustered = $true; BmcCredential = $script:bmc; Confirm = $false }
+        $h = ($global:ztpRunCalls | Where-Object Script -EQ 'New-ZtpHandoff.ps1').Params
+        $h.BmcCredential.UserName | Should -Be $script:bmc.UserName
+        $h.EventLogPath | Should -Match 'events\.jsonl$'
     }
 
     It 'passes the extra allowed share sources to the Boot stage, from a parameter or the settings file, and omits them by default' {

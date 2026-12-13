@@ -54,6 +54,9 @@ Write the config and start Sonar. Without it the config and the command are prin
 .EXAMPLE
 ./Start-ZtpMonitor.ps1 -SonarPath D:\git\azurelocal-sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile ./nodes.json -Execute
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'CredentialSource', Justification = 'A source name (prompt, parameter or keyvault), not a secret.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'CredentialVault', Justification = 'The name of a Key Vault, not a secret.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'PasswordSecret', Justification = 'The name of a Key Vault secret, never its value.')]
 [CmdletBinding()]
 param(
     [ValidateSet('ActiveDirectory', 'LocalIdentity')][string]$IdentityModel = 'ActiveDirectory',

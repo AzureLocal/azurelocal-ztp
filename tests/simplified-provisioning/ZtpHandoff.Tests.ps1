@@ -5,6 +5,7 @@
 # with the recorded fixtures; the wrapper runs against stub stage scripts; Sonar is a stub script.
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'BeforeAll variables are consumed inside It blocks.')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'Mocks and stubs report through globals.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'Only a synthetic test credential is converted.')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Mock and stub signatures mirror the real commands; the bodies read only some parameters.')]
 param()
 
@@ -50,6 +51,38 @@ Describe 'New-ZtpHandoff.ps1' {
             & (Join-Path $global:ztpH_scripts 'New-ZtpHandoff.ps1') @a
         }
     }
+    It 'records the virtual media as not checked without a BMC login, and unmounts, reads back and reports it per node with one' {
+        $n1 = (Get-Content (& $global:ztpH_run @{ Execute = $true }).HandoffPath -Raw | ConvertFrom-Json).nodes[0]
+        $n1.virtualMedia.checked | Should -BeFalse; $n1.virtualMedia.state | Should -Be 'NotChecked'
+        # A copy of the script beside a stub Mount-ZtpVirtualUsb.ps1: Eject is recorded, Status reports node-02 still mounted.
+        $bin = Join-Path $TestDrive 'media-bin'
+        $null = New-Item -ItemType Directory -Path $bin -Force
+        Copy-Item -Path (Join-Path $global:ztpH_scripts 'New-ZtpHandoff.ps1'), (Join-Path $global:ztpH_scripts '*.Common.ps1') -Destination $bin
+        Set-Content -LiteralPath (Join-Path $bin 'Mount-ZtpVirtualUsb.ps1') -Value @'
+[CmdletBinding(SupportsShouldProcess)]
+param([string[]]$NodeName, $Nodes, $NodesFile, $Credential, $ImageNamePrefix, [switch]$SkipCertificateCheck, [string]$Action, [switch]$Execute)
+Add-Content -LiteralPath $env:ZTP_TEST_MEDIA_LOG -Value "$Action $($NodeName -join ',') $($Credential.UserName)"
+if ($Action -eq 'Status') { foreach ($n in $NodeName) { [pscustomobject]@{ Node = $n; Inserted = ($n -eq 'node-02'); Image = $(if ($n -eq 'node-02') { "//198.51.100.5/share/${ImageNamePrefix}$n.img" } else { '' }) } } }
+'@
+        $log = Join-Path $TestDrive 'media.log'; $events = Join-Path $TestDrive 'media-events.jsonl'
+        $env:ZTP_TEST_MEDIA_LOG = $log
+        try {
+            $cred = [pscredential]::new('bmc-admin', (ConvertTo-SecureString 'Synthetic-Only-2!' -AsPlainText -Force))
+            $r = & (Join-Path $bin 'New-ZtpHandoff.ps1') -SubscriptionId '00000000-0000-0000-0000-000000000000' -ResourceGroupName rg-iic-azl-01 -NodeName node-01, node-02 -NodesFile $global:ztpH_nodes `
+                -HandoffPath (Join-Path $TestDrive 'out/media-handoff.json') -BmcCredential $cred -EventLogPath $events -Execute -InformationAction SilentlyContinue -WarningAction SilentlyContinue
+        }
+        finally { Remove-Item Env:\ZTP_TEST_MEDIA_LOG -ErrorAction SilentlyContinue }
+        (Get-Content $log) | Should -Be @('Eject node-01,node-02 bmc-admin', 'Status node-01,node-02 bmc-admin')
+        $h = Get-Content $r.HandoffPath -Raw | ConvertFrom-Json
+        $a = $h.nodes | Where-Object name -EQ 'node-01'; $b = $h.nodes | Where-Object name -EQ 'node-02'
+        $a.virtualMedia.checked | Should -BeTrue; $a.virtualMedia.unmounted | Should -BeTrue; $a.virtualMedia.state | Should -Be 'Unmounted'
+        $b.virtualMedia.unmounted | Should -BeFalse; $b.virtualMedia.state | Should -Be 'StillMounted'; $b.virtualMedia.image | Should -Match 'ztp-usb-node-02\.img$'
+        $e = @(Get-Content $events | ForEach-Object { $_ | ConvertFrom-Json })
+        ($e | Where-Object node -EQ 'node-01').state | Should -Be 'MediaUnmounted'
+        ($e | Where-Object node -EQ 'node-02').state | Should -Be 'MediaStillMounted'
+        ($e | Where-Object node -EQ 'node-02').level | Should -Be 'Warning'
+        $cred.GetNetworkCredential().Password | Should -Not -BeIn (Get-Content $r.HandoffPath -Raw)
+    }
     It 'plans by default: returns the content and writes nothing' {
         $h = & $global:ztpH_run @{}
         $h.nodes.Count | Should -Be 2
@@ -66,7 +99,7 @@ Describe 'New-ZtpHandoff.ps1' {
         $h.site.name | Should -Be 'iic-site-01'; $h.site.resourceId | Should -Match '/sites/iic-site-01$'
         $h.solution.vsrVersion | Should -Be '12.2609.1003.7'
         $n1 = $h.nodes | Where-Object name -EQ 'node-01'
-        @($n1.PSObject.Properties.Name) | Should -Be @('name', 'serial', 'edgeMachineName', 'edgeMachineId', 'arcMachineName', 'arcMachineResourceId', 'arcMachineResourceGroup', 'ready', 'managementAddressVerified', 'managementAddressReason', 'biosRestored', 'biosRestoreComplete', 'biosNotRestored', 'managementMode', 'networkAdapters')
+        @($n1.PSObject.Properties.Name) | Should -Be @('name', 'serial', 'edgeMachineName', 'edgeMachineId', 'arcMachineName', 'arcMachineResourceId', 'arcMachineResourceGroup', 'ready', 'managementAddressVerified', 'managementAddressReason', 'biosRestored', 'biosRestoreComplete', 'biosNotRestored', 'managementMode', 'networkAdapters', 'virtualMedia')
         $n1.arcMachineName | Should -Be '00000000-0000-0000-0000-000000000000-1'; $n1.serial | Should -Be 'IICSN0001'; $n1.ready | Should -BeTrue
         $n1.edgeMachineName | Should -Be 'node-01'; $n1.edgeMachineId | Should -Match '/edgeMachines/node-01$'
         $n1.arcMachineResourceId | Should -Match '/Microsoft.HybridCompute/machines/00000000-0000-0000-0000-000000000000-1$'

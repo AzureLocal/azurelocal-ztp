@@ -18,6 +18,9 @@ only what Azure generated during ZTP, never a value the infrastructure file alre
             reportedProperties): name (the OS name), macAddress, description, roles and fileName (the file's port with
             that MAC; empty and null when the file doesn't list it), isManagement, ipAssignment (Dhcp, Static or
             none), ipAddress, prefix, subnetMask, gateway, and expected { ipAssignment, ipAddress } from the file.
+            virtualMedia { checked, unmounted, state, image }: with -BmcCredential and -Execute the last thing the run does to a
+            node's BMC: the USB-stick virtual media is ejected, read back, and the result is recorded here and as a
+            MediaUnmounted (or MediaStillMounted) event; checked is false when no BMC login was given,
             The fields after biosRestored are additive: schemaVersion stays 2, and a reader of the earlier fields
             (Convert-ZtpHandoffToClusterInputs.ps1, the toolkit's Read-AzlHandoff) reads it unchanged.
   solution  vsrVersion: the solution build actually installed (the infrastructure file may say latest).
@@ -42,6 +45,16 @@ The Network stage's result per node, as the orchestrator records it: { node, ver
 A node without one is recorded as not verified.
 .PARAMETER RestoredBios
 Node name -> (BIOS attribute -> value) the Restore stage set back, as the orchestrator records it.
+.PARAMETER BmcCredential
+The BMC account. With it and -Execute, the virtual media is unmounted from every node (Mount-ZtpVirtualUsb.ps1 -Action Eject, which
+reads the slot back and stops if it still reports Inserted), read again (-Action Status) and reported in the handoff and the
+event log. Without it the handoff says virtualMedia.checked is false.
+.PARAMETER SkipCertificateCheck
+Accept the BMC's self-signed certificate (passed to Mount-ZtpVirtualUsb.ps1).
+.PARAMETER ImageNamePrefix
+File-name prefix of the per-node images (the Media stage's).
+.PARAMETER EventLogPath
+The run's event file. When given, each node's media state is appended as an event a monitor can show.
 .PARAMETER HandoffPath
 Output file (default ./ztp-handoff.json).
 .PARAMETER ApiVersion
@@ -60,6 +73,10 @@ param(
     [string]$NodesFile,
     [object[]]$ManagementAddressCheck,
     [System.Collections.IDictionary]$RestoredBios = @{},
+    [pscredential]$BmcCredential,
+    [switch]$SkipCertificateCheck,
+    [ValidatePattern('^[A-Za-z0-9._-]{0,40}$')][string]$ImageNamePrefix = 'ztp-usb-',
+    [string]$EventLogPath,
     [string]$HandoffPath = (Join-Path (Get-Location) 'ztp-handoff.json'),
     [string]$ApiVersion = '2026-10-01',
     [switch]$Execute
@@ -69,6 +86,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ZtpAzure.Common.ps1')
 . (Join-Path $PSScriptRoot 'ZtpVirtualUsb.Common.ps1')
+. (Join-Path $PSScriptRoot 'ZtpEvents.Common.ps1')
 
 $serials = @{}
 if ($Nodes -or $NodesFile) { foreach ($n in @(Get-ZtpNodeList -Nodes $Nodes -NodesFile $NodesFile -NodeName $NodeName)) { $serials[$n.Name] = $n.Serial } }
@@ -205,6 +223,36 @@ foreach ($name in $NodeName) {
             networkAdapters           = $adapters
         })
 }
+# The virtual media, last: ZTP is done with the BMCs. Unmount, read back, report per node. Needs the BMC login and -Execute (it
+# changes the BMC); without them the handoff says the media was not checked. A failure here never loses the handoff: it is
+# recorded and warned about.
+$mediaByNode = @{}
+foreach ($n in $NodeName) { $mediaByNode[$n] = [ordered]@{ checked = $false; unmounted = $null; state = 'NotChecked'; image = $null } }
+if ($BmcCredential -and $Execute -and ($Nodes -or $NodesFile) -and $notReady.Count -eq 0) {
+    $mount = Join-Path $PSScriptRoot 'Mount-ZtpVirtualUsb.ps1'
+    $mountArguments = @{ NodeName = $NodeName; Credential = $BmcCredential; ImageNamePrefix = $ImageNamePrefix }
+    if ($Nodes) { $mountArguments.Nodes = $Nodes } else { $mountArguments.NodesFile = $NodesFile }
+    if ($SkipCertificateCheck) { $mountArguments.SkipCertificateCheck = $true }
+    try { $null = & $mount @mountArguments -Action Eject -Execute -Confirm:$false -WarningAction SilentlyContinue }
+    catch { Write-ZtpLog "Virtual media eject reported: $($_.Exception.Message)" -Level Warning }
+    $readings = @{}
+    try { foreach ($r in @(& $mount @mountArguments -Action Status | Where-Object { $_ -is [pscustomobject] -and $_.PSObject.Properties['Inserted'] })) { $readings[[string]$r.Node] = $r } }
+    catch { Write-ZtpLog "Virtual media status could not be read: $($_.Exception.Message)" -Level Warning }
+    foreach ($n in $NodeName) {
+        $r = if ($readings.ContainsKey($n)) { $readings[$n] } else { $null }
+        $entry = if (-not $r) { [ordered]@{ checked = $true; unmounted = $null; state = 'Unknown'; image = $null } }
+        elseif ([bool]$r.Inserted) { [ordered]@{ checked = $true; unmounted = $false; state = 'StillMounted'; image = [string]$r.Image } }
+        else { [ordered]@{ checked = $true; unmounted = $true; state = 'Unmounted'; image = $null } }
+        $mediaByNode[$n] = $entry
+        $text = switch ($entry.state) { 'Unmounted' { 'the virtual media is unmounted from the BMC' } 'StillMounted' { "the virtual media is still mounted on the BMC: $($entry.image)" } default { 'the virtual media state could not be read from the BMC' } }
+        Write-ZtpLog "${n}: $text."
+        if ($EventLogPath) {
+            $eventState = if ($entry.state -eq 'Unmounted') { 'MediaUnmounted' } else { 'MediaStillMounted' }
+            Write-ZtpEvent -Path $EventLogPath -Node $n -State $eventState -Evidence $text -NextAction $(if ($entry.state -eq 'Unmounted') { '' } else { 'Eject it: Mount-ZtpVirtualUsb.ps1 -Action Eject -Force -Execute' }) -Level $(if ($entry.state -eq 'Unmounted') { 'Info' } else { 'Warning' }) -Stage 'Handoff'
+        }
+    }
+}
+foreach ($row in $rows) { $row['virtualMedia'] = $mediaByNode[[string]$row['name']] }
 if ($notReady.Count -gt 0) { throw "Not ready to cluster: $($notReady -join '; '). No handoff written; rerun Wait-ZtpMachineReady.ps1." }
 $names = @($rows | ForEach-Object { $_.arcMachineName })
 if (@($names | Select-Object -Unique).Count -ne $names.Count) { throw "Duplicate Arc machine names: $($names -join ', ')." }
