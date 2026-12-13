@@ -1,19 +1,26 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Launches AzureLocal Sonar on the ZTP provisioning: the event file of the bootstrap watch and the edge machine progress in
-Azure. Plan by default.
+Follows the ZTP provisioning: by default it prints how to watch the event file of the bootstrap watch and, as an option, the
+AzureLocal Sonar command. With -MonitorWith Sonar it builds a Sonar config and starts Sonar. Plan by default.
 .DESCRIPTION
-Builds a Sonar config (provisioningRoute simplified, the nodes of the node list, ztpEvents.path = the event file that
-Wait-ZtpBootstrapComplete.ps1 writes) and starts Start-AzlSonar.ps1 from a clone of the Sonar repository (main;
+ZTP and Sonar are standalone solutions. ZTP neither requires nor starts Sonar: no stage of the orchestrator calls this script, and
+without -MonitorWith Sonar it needs no Sonar clone, no subscription and no node list. By default (-MonitorWith None) it prints the
+command that follows the event file that Wait-ZtpBootstrapComplete.ps1 writes (Get-Content -Wait -Path <EventLogPath>) and, when
+-SonarPath is given, the Sonar command it would run; it starts nothing and writes nothing.
+
+Opt-in Sonar (-MonitorWith Sonar): builds a Sonar config (provisioningRoute simplified, the nodes of the node list, ztpEvents.path =
+the event file) and starts Start-AzlSonar.ps1 from a clone of the Sonar repository (main;
 https://github.com/AzureLocal/azurelocal-sonar, docs at https://azurelocal.cloud/azurelocal-sonar/ztp). Sonar then shows, in one page, the ZTP events
 (Mounted, Booting, MaintenanceEnvironmentRunning, VoucherWritten, ReadyForPortal) in its log pane and, once the edge machines
 exist, their ProvisionOs jobs and lifecycle stages read from Azure (read-only; sign in with Connect-AzAccount first). Sonar
-only reads; this script changes nothing but the generated config file.
-A Sonar without the ztpEvents option ignores the key and still shows the edge machines; the events stay in the file
-(Get-Content -Wait -Path <EventLogPath>).
+only reads; this script changes nothing but the generated config file, and only with -Execute.
+A Sonar without the ztpEvents option ignores the key and still shows the edge machines; the events stay in the file.
+.PARAMETER MonitorWith
+None (default): print how to follow the event file, and the Sonar command when -SonarPath is given. Sonar: build the config and, with -Execute, start Sonar
+(needs -SonarPath, -SubscriptionId, -ResourceGroupName and -NodesFile).
 .PARAMETER SonarPath
-Folder of the Sonar repository (contains Start-AzlSonar.ps1).
+Folder of the Sonar repository (contains Start-AzlSonar.ps1). Only for Sonar: -MonitorWith Sonar, or to print the Sonar command.
 .PARAMETER SubscriptionId
 Subscription of the resource group the edge machines are created in.
 .PARAMETER ResourceGroupName
@@ -50,9 +57,11 @@ Do not open the browser.
 .PARAMETER Record
 Also record the run to this file (replayable with Start-AzlSonar.ps1 -Replay).
 .PARAMETER Execute
-Write the config and start Sonar. Without it the config and the command are printed.
+With -MonitorWith Sonar: write the config and start Sonar. Without it the config and the command are printed. Has no effect with -MonitorWith None.
 .EXAMPLE
-./Start-ZtpMonitor.ps1 -SonarPath D:\git\azurelocal-sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile ./nodes.json -Execute
+./Start-ZtpMonitor.ps1 -EventLogPath ./ztp-events.jsonl
+.EXAMPLE
+./Start-ZtpMonitor.ps1 -MonitorWith Sonar -SonarPath D:\git\azurelocal-sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile ./nodes.json -Execute
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'CredentialSource', Justification = 'A source name (prompt, parameter or keyvault), not a secret.')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPlainTextForPassword', 'CredentialVault', Justification = 'The name of a Key Vault, not a secret.')]
@@ -60,10 +69,11 @@ Write the config and start Sonar. Without it the config and the command are prin
 [CmdletBinding()]
 param(
     [ValidateSet('ActiveDirectory', 'LocalIdentity')][string]$IdentityModel = 'ActiveDirectory',
-    [Parameter(Mandatory)][string]$SonarPath,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F-]{36}$')][string]$SubscriptionId,
-    [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$ResourceGroupName,
-    [Parameter(Mandatory)][string]$NodesFile,
+    [ValidateSet('None', 'Sonar')][string]$MonitorWith = 'None',
+    [string]$SonarPath,
+    [ValidatePattern('^$|^[0-9a-fA-F-]{36}$')][string]$SubscriptionId,
+    [string]$ResourceGroupName,
+    [string]$NodesFile,
     [string[]]$NodeName,
     [string]$EventLogPath = (Join-Path (Get-Location) 'ztp-events.jsonl'),
     [string]$ClusterName = 'ztp-provisioning',
@@ -83,6 +93,16 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ZtpVirtualUsb.Common.ps1')
 
+if ($MonitorWith -eq 'None') {
+    "ZTP does not require or start Sonar. Follow the provisioning events with:"
+    "  Get-Content -Wait -Path $([System.IO.Path]::GetFullPath($EventLogPath))"
+    "Optional: AzureLocal Sonar (a separate solution, https://github.com/AzureLocal/azurelocal-sonar) shows the same events with the edge machines read from Azure. Run:"
+    "  $PSCommandPath -MonitorWith Sonar -SonarPath <sonar clone> -SubscriptionId <subscription id> -ResourceGroupName <resource group> -NodesFile <nodes file> -EventLogPath $EventLogPath [-Execute]"
+    return
+}
+foreach ($need in 'SonarPath', 'SubscriptionId', 'ResourceGroupName', 'NodesFile') {
+    if (-not (Get-Variable -Name $need -ValueOnly)) { throw "-MonitorWith Sonar needs -$need." }
+}
 $start = Join-Path $SonarPath 'Start-AzlSonar.ps1'
 if (-not (Test-Path -LiteralPath $start)) { throw "Start-AzlSonar.ps1 not found in $SonarPath. Pass the folder of the azurelocal-sonar repository." }
 $raw = Import-ZtpNodeFile -Path $NodesFile

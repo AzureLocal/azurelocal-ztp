@@ -281,17 +281,32 @@ Describe 'Convert-ZtpHandoffToClusterInputs.ps1' {
         AfterAll { $env:AZL_TOOLKIT_ROOT = $script:savedToolkit }
         BeforeEach { $env:AZL_TOOLKIT_ROOT = $script:toolkit }
 
-        It 'writes the Arc machine names and the solution version into the file, keeps a backup, and the reader then has them' -Skip:(-not $ztpHHaveEdit) {
+        It 'writes the Arc machine names and the solution version into the file, leaves no backup or temporary file beside it, and the reader then has them' -Skip:(-not $ztpHHaveEdit) {
             $file = New-PatchTarget -Name 'apply'
             $null = & $global:ztpH_convert -HandoffPath $global:ztpH_handoff -InfrastructureFile $file -InformationAction SilentlyContinue
             $data = ConvertFrom-Yaml (Get-Content -LiteralPath $file -Raw) -Ordered
             @($data.nodes | ForEach-Object { $_.arc_machine_name }) | Should -Be @('00000000-0000-0000-0000-000000000000-1', '11111111-1111-1111-1111-111111111111-1')
             $data.deployment.solution_version | Should -Be '12.2609.1003.7'
-            @(Get-ChildItem -LiteralPath $TestDrive -Filter 'apply.yml.bak.*').Count | Should -Be 1
+            @(Get-ChildItem -LiteralPath $TestDrive | Where-Object Name -Like 'apply.yml.?*').Count | Should -Be 0 -Because 'no stray backup or temporary file is left next to the file'
             $env:AZL_TOOLKIT_ROOT = Join-Path $TestDrive 'no-toolkit-here'
             . $script:ztpLib
             $e = Read-ZtpInfrastructure -Path $file
             (Get-ZtpEnvValue -Environment $e.cluster_nodes[1] -Path 'arc_machine_name') | Should -Be '11111111-1111-1111-1111-111111111111-1'
+        }
+        It 'writes a backup only under -BackupDirectory, holding the previous content, and leaves nothing beside the file' -Skip:(-not $ztpHHaveEdit) {
+            $file = New-PatchTarget -Name 'backup'
+            $before = Get-Content -LiteralPath $file -Raw
+            $dir = Join-Path $TestDrive 'ztp-backups'
+            $null = & $global:ztpH_convert -HandoffPath $global:ztpH_handoff -InfrastructureFile $file -BackupDirectory $dir -InformationAction SilentlyContinue
+            $b = @(Get-ChildItem -LiteralPath $dir)
+            $b.Count | Should -Be 1
+            $b[0].Name | Should -Match '^backup\.yml\.\d{8}-\d{6}-\d{3}\.bak$'
+            Get-Content -LiteralPath $b[0].FullName -Raw | Should -Be $before
+            Get-Content -LiteralPath $file -Raw | Should -Not -Be $before
+            @(Get-ChildItem -LiteralPath $TestDrive | Where-Object Name -Like 'backup.yml.?*').Count | Should -Be 0
+        }
+        It 'refuses -BackupDirectory without -InfrastructureFile' {
+            { & $global:ztpH_convert -HandoffPath $global:ztpH_handoff -BackupDirectory (Join-Path $TestDrive 'x') } | Should -Throw '*-BackupDirectory needs -InfrastructureFile*'
         }
         It 'shows the change and writes nothing with -WhatIf' -Skip:(-not $ztpHHaveEdit) {
             $file = New-PatchTarget -Name 'whatif'
@@ -387,15 +402,27 @@ Describe 'Start-ZtpMonitor.ps1' {
         Set-Content (Join-Path $global:ztpH_sonar 'Start-AzlSonar.ps1') 'param([string]$ConfigPath, [int]$Port, [switch]$NoBrowser, [string]$Record, [pscredential]$Credential) $global:ztpH_sonarArgs = @{ ConfigPath = $ConfigPath; Port = $Port; NoBrowser = [bool]$NoBrowser; Record = $Record; Credential = $Credential }'
         $global:ztpH_mon = Join-Path $global:ztpH_scripts 'Start-ZtpMonitor.ps1'
     }
+    It 'by default does not require or start Sonar: it prints how to follow the event file and the opt-in command' {
+        $global:ztpH_sonarArgs = $null
+        $out = (& $global:ztpH_mon -EventLogPath (Join-Path $TestDrive 'ev0.jsonl') -Execute) -join "`n"
+        $out | Should -Match 'does not require or start Sonar'
+        $out | Should -Match 'Get-Content -Wait -Path .*ev0\.jsonl'
+        $out | Should -Match '-MonitorWith Sonar'
+        $global:ztpH_sonarArgs | Should -BeNullOrEmpty
+    }
+    It 'with -MonitorWith Sonar names the missing inputs' {
+        { & $global:ztpH_mon -MonitorWith Sonar } | Should -Throw '*-MonitorWith Sonar needs -SonarPath*'
+        { & $global:ztpH_mon -MonitorWith Sonar -SonarPath $global:ztpH_sonar } | Should -Throw '*needs -SubscriptionId*'
+    }
     It 'prints the Sonar config and the command by default and starts nothing' {
-        $out = & $global:ztpH_mon -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -EventLogPath (Join-Path $TestDrive 'ev.jsonl') -SonarConfigPath (Join-Path $TestDrive 'sonar.json')
+        $out = & $global:ztpH_mon -MonitorWith Sonar -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -EventLogPath (Join-Path $TestDrive 'ev.jsonl') -SonarConfigPath (Join-Path $TestDrive 'sonar.json')
         ($out -join "`n") | Should -Match '"provisioningRoute": "simplified"'
         ($out -join "`n") | Should -Match 'ev.jsonl'
         Test-Path (Join-Path $TestDrive 'sonar.json') | Should -BeFalse
     }
     It 'writes a Sonar config that follows the event file and starts Sonar on it with -Execute' {
         $cfg = Join-Path $TestDrive 'sonar2.json'; $global:ztpH_sonarArgs = $null
-        & $global:ztpH_mon -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -EventLogPath (Join-Path $TestDrive 'ev.jsonl') -SonarConfigPath $cfg -Port 9001 -NoBrowser -Execute
+        & $global:ztpH_mon -MonitorWith Sonar -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -EventLogPath (Join-Path $TestDrive 'ev.jsonl') -SonarConfigPath $cfg -Port 9001 -NoBrowser -Execute
         $c = Get-Content $cfg -Raw | ConvertFrom-Json
         $c.ztpEvents.path | Should -Be ([System.IO.Path]::GetFullPath((Join-Path $TestDrive 'ev.jsonl')))
         $c.provisioningRoute | Should -Be 'simplified'; $c.nodes.Count | Should -Be 2; $c.nodes[0].seed | Should -BeTrue
@@ -406,7 +433,7 @@ Describe 'Start-ZtpMonitor.ps1' {
     It 'runs unattended: -Credential gives Sonar the log account and the config says parameter, with no secret in the file' {
         $cfg = Join-Path $TestDrive 'sonar3.json'; $global:ztpH_sonarArgs = $null
         $cred = [pscredential]::new('log-account', (ConvertTo-SecureString 'Synthetic-Only-2!' -AsPlainText -Force))
-        & $global:ztpH_mon -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -SonarConfigPath $cfg -Credential $cred -NoBrowser -Execute
+        & $global:ztpH_mon -MonitorWith Sonar -SonarPath $global:ztpH_sonar -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 -NodesFile $global:ztpH_nodes -SonarConfigPath $cfg -Credential $cred -NoBrowser -Execute
         (Get-Content $cfg -Raw | ConvertFrom-Json).credential.source | Should -Be 'parameter'
         (Get-Content $cfg -Raw) | Should -Not -Match 'Synthetic-Only'
         $global:ztpH_sonarArgs.Credential.UserName | Should -Be 'log-account'
@@ -414,16 +441,16 @@ Describe 'Start-ZtpMonitor.ps1' {
     It 'writes the Key Vault source with names only, and refuses an incomplete or mixed credential choice' {
         $cfg = Join-Path $TestDrive 'sonar4.json'
         $common = @{ SonarPath = $global:ztpH_sonar; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'; NodesFile = $global:ztpH_nodes; SonarConfigPath = $cfg }
-        & $global:ztpH_mon @common -CredentialSource keyvault -CredentialVault kv-example -UsernameSecret log-user -PasswordSecret log-pass -Execute
+        & $global:ztpH_mon -MonitorWith Sonar @common -CredentialSource keyvault -CredentialVault kv-example -UsernameSecret log-user -PasswordSecret log-pass -Execute
         $c = (Get-Content $cfg -Raw | ConvertFrom-Json).credential
         $c.source | Should -Be 'keyvault'; $c.vault | Should -Be 'kv-example'; $c.usernameSecret | Should -Be 'log-user'; $c.passwordSecret | Should -Be 'log-pass'
-        { & $global:ztpH_mon @common -CredentialSource keyvault } | Should -Throw '*needs -CredentialVault*'
-        { & $global:ztpH_mon @common -CredentialSource parameter } | Should -Throw '*needs -Credential*'
-        { & $global:ztpH_mon @common -CredentialVault kv-example } | Should -Throw '*go with -CredentialSource keyvault*'
-        (& $global:ztpH_mon @common) -join "`n" | Should -Match '"source": "prompt"'
+        { & $global:ztpH_mon -MonitorWith Sonar @common -CredentialSource keyvault } | Should -Throw '*needs -CredentialVault*'
+        { & $global:ztpH_mon -MonitorWith Sonar @common -CredentialSource parameter } | Should -Throw '*needs -Credential*'
+        { & $global:ztpH_mon -MonitorWith Sonar @common -CredentialVault kv-example } | Should -Throw '*go with -CredentialSource keyvault*'
+        (& $global:ztpH_mon -MonitorWith Sonar @common) -join "`n" | Should -Match '"source": "prompt"'
     }
     It 'needs the Sonar folder' {
-        { & $global:ztpH_mon -SonarPath (Join-Path $TestDrive 'nothing') -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg -NodesFile $global:ztpH_nodes } | Should -Throw '*Start-AzlSonar.ps1 not found*'
+        { & $global:ztpH_mon -MonitorWith Sonar -SonarPath (Join-Path $TestDrive 'nothing') -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg -NodesFile $global:ztpH_nodes } | Should -Throw '*Start-AzlSonar.ps1 not found*'
     }
 }
 

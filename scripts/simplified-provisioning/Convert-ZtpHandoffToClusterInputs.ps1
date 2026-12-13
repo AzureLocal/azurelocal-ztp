@@ -13,7 +13,10 @@ handoff into the file the next tools read.
 Without -InfrastructureFile it only prints the patch (YAML by default, or JSON) and optionally writes it to -OutputPath:
 no Azure, no hardware, no file other than -OutputPath is touched. With -InfrastructureFile it applies the patch with the
 toolkit's AzlInfrastructureEdit module ($env:AZL_TOOLKIT_ROOT, else an azurelocal-toolkit clone next to this repository):
-only those values change, comments, order and quoting stay, and a backup (<file>.bak.<time>) is written first. A file
+only those values change, comments, order and quoting stay. The new content is written to a temporary file in the same folder and
+swapped in, so a failed write never leaves a half-written file. No backup is left next to the file by default (no stray
+<file>.bak.* in a repository or working folder): with -BackupDirectory the previous file is copied there first, as
+<file name>.<time>.bak. A file
 without a deployment block gets one at the end. Nothing is written when a node of the handoff is not in the file or a key
 cannot be set: the run stops and lists them. -WhatIf shows the change without writing it.
 
@@ -29,6 +32,9 @@ Emit and apply only these keys: nodes (nodes[].arc_machine_name) or deployment (
 Also write the printed patch here.
 .PARAMETER InfrastructureFile
 The infrastructure.yml to change. Without it nothing but the printed patch is produced.
+.PARAMETER BackupDirectory
+Optional folder (created when missing; keep it outside the repository, or in an ignored folder) that receives a copy of the
+infrastructure file as <file name>.<UTC time>.bak before it is changed. Without it no backup is written. Needs -InfrastructureFile.
 .EXAMPLE
 ./Convert-ZtpHandoffToClusterInputs.ps1 -HandoffPath ./ztp-handoff.json -InfrastructureFile ./infrastructure.yml
 .EXAMPLE
@@ -40,13 +46,15 @@ param(
     [ValidateSet('Yaml', 'Json')][string]$Format = 'Yaml',
     [ValidateSet('nodes', 'deployment')][string[]]$Only,
     [string]$OutputPath,
-    [string]$InfrastructureFile
+    [string]$InfrastructureFile,
+    [string]$BackupDirectory
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $HandoffPath -PathType Leaf)) { throw "Handoff file not found: $HandoffPath" }
+if ($BackupDirectory -and -not $InfrastructureFile) { throw '-BackupDirectory needs -InfrastructureFile.' }
 $h = Get-Content -LiteralPath $HandoffPath -Raw | ConvertFrom-Json -Depth 20
 if (-not $h.PSObject.Properties['schemaVersion'] -or [int]$h.schemaVersion -notin 1, 2) { throw "Unsupported handoff schemaVersion in $HandoffPath." }
 $nodes = @($h.nodes)
@@ -125,11 +133,22 @@ if ($InfrastructureFile) {
     $missing = @($results | Where-Object { $_.Result -in 'NotFound', 'NotScalar' } | ForEach-Object { "$($_.Display) ($(if ($_.Result -eq 'NotFound') { 'the node is not in the file' } else { 'the key holds a block, not a value' }))" })
     if ($missing.Count) { throw "$InfrastructureFile was not changed. These handoff values cannot be placed: $($missing -join '; '). Check the node names in the file against the handoff." }
     if ($PSCmdlet.ShouldProcess($InfrastructureFile, "Write $($changes.Count) value(s) from the handoff")) {
-        $backup = "$InfrastructureFile.bak.$([datetime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff'))"
-        Copy-Item -LiteralPath $InfrastructureFile -Destination $backup
-        [System.IO.File]::WriteAllText($InfrastructureFile, ($copy -join $newline), [System.Text.UTF8Encoding]::new($false))
+        $backup = $null
+        if ($BackupDirectory) {
+            if (-not (Test-Path -LiteralPath $BackupDirectory)) { $null = New-Item -ItemType Directory -Path $BackupDirectory -Force }
+            $backup = Join-Path $BackupDirectory "$(Split-Path -Leaf $InfrastructureFile).$([datetime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')).bak"
+            Copy-Item -LiteralPath $InfrastructureFile -Destination $backup
+        }
+        # Safe overwrite: write a temporary file beside the target, then swap it in; the temporary file never outlives the call.
+        $full = (Resolve-Path -LiteralPath $InfrastructureFile).ProviderPath
+        $temp = "$full.$([guid]::NewGuid().ToString('N')).tmp"
+        try {
+            [System.IO.File]::WriteAllText($temp, ($copy -join $newline), [System.Text.UTF8Encoding]::new($false))
+            Move-Item -LiteralPath $temp -Destination $full -Force
+        }
+        finally { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
         foreach ($r in $results) { Write-Information "$($r.Display): $($r.Result)$(if ($r.Result -eq 'Changed') { " (was '$($r.Old)')" })" -InformationAction Continue }
-        Write-Information "Backup: $backup" -InformationAction Continue
+        if ($backup) { Write-Information "Backup: $backup" -InformationAction Continue }
     }
 }
 return $text

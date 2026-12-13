@@ -100,3 +100,7 @@ ZtpDownloads/
 
 # Invoke-ZtpEnvironment.ps1 working folder (older runs): ISO, node images, vouchers, run state
 /_media/
+
+# ZTP: infrastructure-file backups from Convert-ZtpHandoffToClusterInputs.ps1 -BackupDirectory ztp-backups
+ztp-backups/
+*.yml.bak.*

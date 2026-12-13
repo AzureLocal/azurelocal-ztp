@@ -218,14 +218,15 @@ $all | Where-Object node -ne '*' | Group-Object node | ForEach-Object { $_.Group
 
 The node log account is only needed once the deployment starts (Validate and Deploy); following the provisioning needs none. Without `-Credential` or a Key Vault source the config says `prompt` and Sonar waits for an answer, so give one of the two on a run with no console (a pipeline, a scheduled task, another tool's launcher). The same sign-in routes as the run apply to Sonar's Azure reads: interactive `Connect-AzAccount`, a service principal or a managed identity (`Connect-AzAccount -Identity`), signed in before `Start-ZtpMonitor.ps1` runs. The event file is always the evidence path's `ztp-events.jsonl` (`provisioning.simplified.evidence_path`); pass it as `-EventLogPath`.
 
-`Start-ZtpMonitor.ps1` writes a Sonar config and starts `Start-AzlSonar.ps1` from the Sonar folder you name. Without `-Execute` it only prints the config and the command.
+ZTP and Sonar are separate solutions: ZTP does not require or start Sonar, and no stage calls `Start-ZtpMonitor.ps1`. By default (`-MonitorWith None`) the script only prints how to follow the event file and the opt-in Sonar command; it starts nothing. With `-MonitorWith Sonar` it writes a Sonar config and starts `Start-AzlSonar.ps1` from the Sonar folder you name. Without `-Execute` it only prints the config and the command.
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
-| `-SonarPath` | required | Folder of the Sonar clone (it must contain `Start-AzlSonar.ps1`) |
-| `-SubscriptionId` | required | Subscription of the edge machines |
-| `-ResourceGroupName` | required | Resource group of the edge machines |
-| `-NodesFile` | required | The node list. The entry point writes it to `config/simplified-provisioning/nodes.json`. |
+| `-MonitorWith` | `None` | `None` prints how to follow the event file and the Sonar command. `Sonar` builds the config and, with `-Execute`, starts Sonar; it then needs the four parameters below. |
+| `-SonarPath` | with `Sonar` | Folder of the Sonar clone (it must contain `Start-AzlSonar.ps1`) |
+| `-SubscriptionId` | with `Sonar` | Subscription of the edge machines |
+| `-ResourceGroupName` | with `Sonar` | Resource group of the edge machines |
+| `-NodesFile` | with `Sonar` | The node list. The entry point writes it to `config/simplified-provisioning/nodes.json`. |
 | `-NodeName` | every node | Nodes to follow |
 | `-EventLogPath` | `.\ztp-events.jsonl` | The event file. Written to the config as a full path. |
 | `-ClusterName` | `ztp-provisioning` | The name Sonar shows, and the cluster whose `deploymentSettings` Sonar reads. Pass the real cluster name if you want Sonar to follow Validate and Deploy. |
@@ -236,7 +237,7 @@ The node log account is only needed once the deployment starts (Validate and Dep
 | `-CredentialSource` | `prompt`, or `parameter` when `-Credential` is given | `prompt`, `parameter` or `keyvault`. `keyvault` needs `-CredentialVault`, `-UsernameSecret` and `-PasswordSecret`: names only, never values. |
 | `-NoBrowser` | off | Don't open the browser |
 | `-Record` | none | Record the run to this file |
-| `-Execute` | off | Write the config and start Sonar |
+| `-Execute` | off | With `-MonitorWith Sonar`: write the config and start Sonar |
 
 The config it writes:
 
@@ -263,7 +264,7 @@ Run it in a second window, from the ZTP clone root, while the run goes on in the
 
 ```powershell
 Connect-AzAccount -Tenant <tenant-id>
-./scripts/simplified-provisioning/Start-ZtpMonitor.ps1 -SonarPath D:\git\azurelocal-sonar `
+./scripts/simplified-provisioning/Start-ZtpMonitor.ps1 -MonitorWith Sonar -SonarPath D:\git\azurelocal-sonar `
     -SubscriptionId <subscription-id> -ResourceGroupName <resource-group> `
     -NodesFile ./config/simplified-provisioning/nodes.json `
     -EventLogPath D:\Data\azl-ztp\site-01\evidence\ztp-events.jsonl -ClusterName <cluster-name> -Execute

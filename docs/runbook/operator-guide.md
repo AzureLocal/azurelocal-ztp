@@ -105,7 +105,7 @@ ZTP needs no WinRM to the nodes. It reaches them only through the BMC, the maint
 | Do this | Why |
 | --- | --- |
 | Change the BMC factory password, and keep the BMC credential only behind a secret reference (Key Vault by default). | The run reads it through the toolkit's resolver into memory and never writes it. |
-| Set the maintenance environment's `edgeuser` password (`provisioning.simplified.maintenance_password`). | Without it the image keeps the published default, `Password1`, and anyone who reaches TCP 20001 while the maintenance environment runs can sign in. |
+| Set the maintenance environment's `edgeuser` password (`provisioning.simplified.maintenance_password`). | Required for `-Execute`. Without it the image keeps the published default, `Password1`, and anyone who reaches TCP 20001 while the maintenance environment runs can sign in, so the run stops before anything changes. |
 | Restrict the folder that holds the vouchers (`<media_path>\vouchers`), and never commit vouchers. | An ownership voucher is a secret: it's what claims the machine in Azure. |
 | Treat the read-write share as a tampering risk while it's up. Consider requiring SMB signing on the host, and test that your BMC still connects. | The machine boots from the image on that share. The run limits the share to the BMC addresses and one dedicated account with a random password, and removes the share, the account and the firewall rule after the Vouchers stage. |
 | Keep the generated files and the handoff out of source control. | They hold your subscription, addresses and resource IDs. |
@@ -237,7 +237,7 @@ networking:
     provisioning_dhcp_range: { start: 192.0.2.100, end: 192.0.2.250 }
 ```
 
-The scan was **verified live** on a Dell AX-760 with DHCP and no reservation. It signs in as `edgeuser` with the maintenance password, or `Password1` without one. See [The Device stage](../reference/environment-file.md#the-device-stage) and [The Network stage](../reference/environment-file.md#the-network-stage).
+The scan was **verified live** on a Dell AX-760 with DHCP and no reservation. It signs in as `edgeuser` with the maintenance password (the run stops without one, unless you opt in to the published default with `-AllowDefaultMaintenancePassword`). See [The Device stage](../reference/environment-file.md#the-device-stage) and [The Network stage](../reference/environment-file.md#the-network-stage).
 
 ### BIOS values for the install only
 
@@ -400,14 +400,14 @@ The run checks every stage itself and stops with the reason when a check fails. 
 | --- | --- |
 | The console | `[HH:mm:ssZ] [ztp] ...` lines: the stage table at the start and each stage's evidence at the end. During Ready, each change of lifecycle, stage and job step is printed once. |
 | The event file | `ztp-events.jsonl` in the evidence folder, one JSON object per line. Follow it with `Get-Content -Wait -Tail 20 <evidence_path>\ztp-events.jsonl`. The Device stage writes `MaintenanceEnvironmentFound` when its scan finds a node; the Restore stage writes `BiosRestoreStarted`, `BiosRestored` or `BiosRestoreFailed`. |
-| AzureLocal Sonar | `Start-ZtpMonitor.ps1` writes a Sonar config for the event file and the edge machines, and starts [azurelocal-sonar](https://github.com/AzureLocal/azurelocal-sonar) from its `main` branch. Sonar only reads. |
+| AzureLocal Sonar (optional, a separate solution: ZTP neither requires nor starts it) | `Start-ZtpMonitor.ps1 -MonitorWith Sonar` writes a Sonar config for the event file and the edge machines, and starts [azurelocal-sonar](https://github.com/AzureLocal/azurelocal-sonar) from its `main` branch. Sonar only reads. |
 | The Azure portal | **Azure Arc** > **Operations** > **Provisioning (preview)** > **Provisioned machines**. Wait for **Ready to cluster** ([Learn: verify Arc connectivity](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#step-5-verify-azure-arc-connectivity)). |
 
-Start Sonar in a second window, from the clone root:
+Optional: start Sonar in a second window, from the clone root (`-MonitorWith Sonar` is the opt-in; without it the script only prints how to follow the event file):
 
 ```powershell
 Connect-AzAccount -Tenant <tenant-id>
-./scripts/simplified-provisioning/Start-ZtpMonitor.ps1 -SonarPath D:\git\azurelocal-sonar `
+./scripts/simplified-provisioning/Start-ZtpMonitor.ps1 -MonitorWith Sonar -SonarPath D:\git\azurelocal-sonar `
     -SubscriptionId 00000000-0000-0000-0000-000000000000 -ResourceGroupName rg-iic-azl-01 `
     -NodesFile ./config/simplified-provisioning/nodes.json `
     -EventLogPath <evidence_path>\ztp-events.jsonl -ClusterName <cluster-name> -Execute
