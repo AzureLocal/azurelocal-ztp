@@ -194,6 +194,32 @@ To change the build of machines that are already provisioned, provision them aga
 
 Either way, Microsoft's OS install then resets every port to DHCP, so after ZTP the management port has a DHCP address (Mode B) or none (Mode C). The Network stage only verifies, through Azure's per-NIC report, and records the node as left to OS configuration, which sets the static by MAC. Mode A (a DHCP reservation per management MAC) avoids all of this and is the recommended setup; see [Management address modes](../prerequisites/index.md#management-address-modes).
 
+#### Mode B (Static with DHCP): what the port has during and after the run
+
+Mode B is a node whose management port has `ip_assignment: static`, where a DHCP server answers on the management network (`provisioning_network: dhcp` and the management port also has role `provisioning`). What the port holds, step by step (checked against `Set-ZtpManagementAddress.ps1`, the Network stage):
+
+| When | The management port has |
+| --- | --- |
+| Maintenance environment, before the Device stage | A DHCP lease. The Device stage's scan finds the node through it, unless the file gives `maintenance_address`. |
+| After the Device stage, before the claim | The static address from the file, set by MAC. |
+| After Microsoft's OS install | **A DHCP address again.** The install resets every port to DHCP. Your static is gone. |
+| The Network stage, and the rest of the run | **The DHCP address, unchanged.** The stage only reads what Azure reports for each adapter. It changes nothing (it sends no job unless you run `Set-ZtpManagementAddress.ps1 -ApplyThroughAzure` by hand, which is opt-in and proved unreliable). |
+| The handoff | The node with `managementMode` `B`, `managementAddressVerified: false` and a reason that names the DHCP address the port holds. The run still ends well: the row is `Deferred` at `Info` level, and the handoff is written. |
+
+So the node is reachable, through Arc and on its DHCP address, but **it isn't on the address in your infrastructure file** and the DHCP address can change. The address in the file is the plan, and OS configuration puts it in place.
+
+**When to pick Mode B.** Only when the management network has DHCP and you can't reserve each node's management MAC. If you can reserve (a DHCP reservation of each `ip_address` for the management MAC), pick Mode A (`dhcp_reservation`): it is the only mode where ZTP finishes with the address right. If there's no DHCP on the management network, you are in Mode C. See [Management address modes](../prerequisites/index.md#management-address-modes).
+
+**What you must do afterwards.**
+
+1. Don't run Validate or Deploy first. Both need the static address on the management port.
+2. Run OS configuration, which sets the static by MAC over Arc Run Command and turns DHCP off on the port (`Set-AzureLocalNodeConfiguration.ps1`, Network step, in the azurelocal-toolkit). It finds the node through Arc, so the DHCP address is not an input.
+3. Read each node's `managementAddressReason` in the handoff (or the table at the end of the run) for the DHCP address the port holds now. Use it only if you must reach the node before OS configuration.
+4. Keep the nodes' static addresses **out of the DHCP pool**, from the start. A pool that can lease a node's planned address to another machine breaks the address after OS configuration sets it.
+5. After OS configuration, check the address on the port again; the result is a verified address, as in Mode A.
+
+If `managementAddressVerified` stays `false` after OS configuration, see [The management address is not verified in the handoff](../troubleshooting/index.md#the-management-address-is-not-verified-in-the-handoff).
+
 The Device stage reaches the maintenance environment's REST service on TCP 20001. It finds each node like this (the calls are in [Appendix B](../appendix/configurator-app-api.md#how-ztp-uses-this-service)):
 
 1. The node's `maintenance_address`, when the file gives one (schema 5 `nodes[].maintenance_address`, else the `ip_address` of the node's port with role `provisioning`).
@@ -266,11 +292,15 @@ The plan changes nothing in Azure, on the BMCs or on the nodes. It does write th
 
 Fix anything the plan reports before you go on. Run the plan for some nodes only with `-Node node-01`.
 
+The plan can't tell whether the BMCs can reach the media share host. Before the first execute run, check that path by hand: [Check the BMC to media share path (TCP 445)](../prerequisites/bmc-to-share-check.md). It takes a few minutes, and changes nothing on the nodes.
+
 ## Step 3: Run execute
 
 ```powershell
 ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 -InfrastructureFile D:\ztp\infrastructure.yml -Execute
 ```
+
+**Don't start this from a tool or agent shell.** The run lasts hours and ends with the shell that started it. Start it as in [Start the run so it survives your shell](#start-the-run-so-it-survives-your-shell).
 
 Add `-Node node-01, node-02` to limit the run to some nodes. With `-Execute`, the entry point:
 
@@ -300,6 +330,67 @@ Next: OS configuration (the static management address by MAC, the SBE check in C
 ```
 
 Or it throws with the reason. A failure gives a non-zero exit code.
+
+### Start the run so it survives your shell
+
+The execute run takes about 1.5 to 2 hours, and longer when a node registers late. A run that you start from a tool, an agent or a remote session **runs inside that shell's process tree and ends with it**: when the tool times out, the session closes or the shell is recycled, the run stops where it is. It can stop in the middle of Boot (nodes half-booted, the share still in place) or Ready. Don't start a long run that way. Start it in a console of its own, or as a scheduled task, and keep the shell only for watching.
+
+The run itself is safe to interrupt. It writes its progress to the state file after each stage, and a stage is repeated only if it didn't complete, so the cost of a lost shell is the unfinished stage, not the whole run. See [How to resume](#how-to-resume-after-the-shell-died).
+
+**Pattern 1: a console of its own.** From the shell, start a new PowerShell 7 process in its own window. The new process has its own console, and a transcript keeps the output:
+
+```powershell
+$ztp = 'D:\git\azurelocal-ztp'      # the clone root
+$file = 'D:\ztp\infrastructure.yml'
+$log = "D:\ztp\logs\run-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+$null = New-Item -ItemType Directory -Force -Path (Split-Path $log)
+
+$command = @"
+Start-Transcript -Path '$log' -Append
+Set-Location '$ztp'
+./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 -InfrastructureFile '$file' -Execute
+Stop-Transcript
+"@
+Start-Process -FilePath pwsh -WorkingDirectory $ztp -WindowStyle Normal `
+    -ArgumentList '-NoProfile', '-NoExit', '-Command', $command
+```
+
+- The window stays open (`-NoExit`) so you can read the end of the run. Close it when you're done.
+- The new process needs the Azure sign-in. Az keeps its context between sessions when context autosave is on (the default), so a sign-in you made earlier carries over: check `Get-AzContext` first. If it doesn't, add `Connect-AzAccount -Tenant <tenant-id>` to the command (it asks in the new window), or add `-UseManagedIdentity` to the `Invoke-ZtpEnvironment.ps1` call on a host that has one.
+- Add `-Node node-01, node-02` to the call to limit the run, exactly as in [Step 3](#step-3-run-execute).
+- **Unconfirmed:** whether a given tool or agent ends the process tree of the shell it started, children included. A tool that puts its shell in a job object that is killed on exit takes this new window with it. If that happens, use pattern 2.
+
+**Pattern 2: a scheduled task.** Task Scheduler starts the process itself, outside your shell and your session, and it keeps running after you sign out. The task must sign in to Azure without a person, so use a managed identity on the host (`-UseManagedIdentity`) or a service principal that the account has already signed in with; see [Identity](./pipelines.md#identity). Run it as an account in local Administrators (the Boot stage creates a share, a local account and a firewall rule):
+
+```powershell
+# Elevated. Registers a one-time task that runs now, as the current account, and keeps running when you sign out.
+$argument = "-NoProfile -File D:\ztp\run-ztp.ps1"
+$action = New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument $argument -WorkingDirectory 'D:\git\azurelocal-ztp'
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 10) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName 'ZtpRun' -Action $action -Principal $principal -Settings $settings -Force
+Start-ScheduledTask -TaskName 'ZtpRun'
+```
+
+`D:\ztp\run-ztp.ps1` is a file you write once. It holds the same lines as the command in pattern 1 (transcript, `Set-Location`, the entry point with `-Execute`, and `-UseManagedIdentity` if that's how you sign in). A file keeps the quoting simple and is the one place a rerun changes. `S4U` runs the task without storing a password and without a network credential, so it works for a managed identity or an Az context on disk, and not for anything that needs a network logon as that account; use `-LogonType Password` (and `-Password` on `Register-ScheduledTask`) if the account must reach a network share as itself.
+
+Follow it from any shell:
+
+```powershell
+Get-ScheduledTask -TaskName 'ZtpRun' | Get-ScheduledTaskInfo      # LastTaskResult 267009 while it runs, 0 when it ended well
+Get-Content -Wait -Tail 30 D:\ztp\logs\<the log file>
+Get-Content -Wait -Tail 20 <evidence_path>\ztp-events.jsonl        # the same events Sonar reads
+Unregister-ScheduledTask -TaskName 'ZtpRun' -Confirm:$false         # when you are done
+```
+
+**Pattern 3: a pipeline.** A self-hosted runner service already outlives your shell. See [Running from a pipeline](./pipelines.md).
+
+#### How to resume after the shell died
+
+1. Check that nothing is still running: `Get-Process pwsh | Where-Object { $_.CommandLine -match 'Invoke-ZtpEnvironment' }` (PowerShell 7.4 and later fill `CommandLine`), or look at `ztp-events.jsonl`: if its last line is minutes old and no process holds the run, it died.
+2. Run the **same command with the same `-Node` list**, in a console that will survive (pattern 1 or 2). Completed stages are skipped and the run starts at the first stage that didn't complete ([Resume a stopped run](#resume-a-stopped-run)).
+3. If the run died during **Boot or Vouchers**, read the notes there first: the share can still be in place (the next Boot replaces it) and a node's virtual media can still be inserted. `Mount-ZtpVirtualUsb.ps1 ... -Action Status` shows it, read-only.
+4. If it died after the claim (Azure, Ready or later), don't rerun Boot: use the matching `-From` row in [Resume a stopped run](#resume-a-stopped-run). The nodes keep going in Azure without the script; the script only watches and resubmits.
 
 ## Watch the run
 
