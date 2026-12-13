@@ -90,7 +90,8 @@ export default defineConfig({
       {
         text: 'Troubleshooting',
         items: [
-          { text: 'Troubleshooting and known issues', link: '/troubleshooting/' }
+          { text: 'Troubleshooting and known issues', link: '/troubleshooting/' },
+          { text: 'One node often fails the TO2 step', link: '/troubleshooting/to2-failures' }
         ]
       },
       {

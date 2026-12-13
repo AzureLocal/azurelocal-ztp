@@ -24,7 +24,7 @@ Unless a row cites Learn, the behavior below was **proven on Dell AX-760 / iDRAC
 | Deploy fails with `ParentResourceNotFound` | [Deploy on build 2690](#deploy-fails-with-parentresourcenotfound-on-build-2690) |
 | A job that's running again still carries an error | [Stale error after a resubmit](#stale-error-after-a-resubmit) |
 | The machine keeps reinstalling the maintenance environment | [USB boot loop](#usb-boot-loop) |
-| The maintenance environment reports `TO2 Protocol failed.` on one node while its peer passes | [TO2 Protocol failed](#to2-protocol-failed) |
+| The maintenance environment reports `TO2 Protocol failed.` on one node while its peer passes | [TO2 Protocol failed](#to2-protocol-failed), and the [checklist for a node that often fails it](./to2-failures.md) |
 
 ## 5901 at `SetupHybridComputeRP` and the automatic resubmit
 
@@ -232,6 +232,8 @@ The run doesn't read `properties.error`: the Ready stage decides on the job's st
 **What is not known.** Why one node fails far more often than its peer. The cause was not established, and the repository holds no second run to compare. No fix or retry rule is proposed here because none can be proven from this evidence; a guess would be wrong more often than not. This section is the record to build on.
 
 **What to do now.** Collect the node's support package or device log (Appendix B, Logs) and the voucher's serial. Then reset the node to a new maintenance environment and run the Boot stage for that node again (the voucher is one-time use: delete the provisioned machine first, as in [Learn](https://learn.microsoft.com/azure/azure-local/small-form-factor/small-form-factor-zero-touch-provisioning?view=azloc-2611#important-concepts)). If the same node fails again on a second run, open a Microsoft support case with the log; that is the evidence that separates a node problem from a service problem.
+
+**A node that often fails it.** What to collect, the leads and what to try are in [One node often fails the TO2 step](./to2-failures.md).
 
 ## Other Learn troubleshooting
 
