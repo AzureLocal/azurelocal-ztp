@@ -29,7 +29,7 @@ file; nothing is hardcoded.
             rule and account are removed (-KeepShare keeps them).
   Device    Set-ZtpDeviceConfiguration.ps1: in the maintenance environment, before the claim, sets each static management
             address on the port with the node's management MAC through the Configurator App's REST service
-            (https://<maintenance address>:20001/BootstrapOobeService, edgeuser and -EdgeUserPassword, default Password1).
+            (https://<maintenance address>:20001/BootstrapOobeService, edgeuser and -EdgeUserPassword, required with -Execute).
             A static node without a maintenance_address is found by scanning its maintenance_scan_range (else the management
             subnet) on TCP 20001 and matching its management MAC; dhcp and preconfigured nodes without one are skipped.
             Changes are logged to device-changes.jsonl beside -EventLogPath.
@@ -131,7 +131,11 @@ Vouchers wait budget.
 BMC account (Boot, Vouchers eject).
 .PARAMETER EdgeUserPassword
 Optional password of the maintenance environment's edgeuser account (only its SHA-512 crypt hash enters the image). The
-Device stage signs in with it; without it, with the maintenance environment's default Password1.
+Device stage signs in with it. Required with -Execute for the Media and Device stages: without it the run stops before any stage
+runs, because the maintenance environment would keep Microsoft's published default password.
+.PARAMETER AllowDefaultMaintenancePassword
+Explicit opt-in (isolated bench only): with -Execute, run the Media and Device stages with no -EdgeUserPassword, so the maintenance
+environment keeps its published default password.
 .PARAMETER RfsWriteAttribute
 Also set the iDRAC RFS WriteProtected attributes to Read Write before the insert.
 .PARAMETER ConfirmNotClustered
@@ -241,6 +245,7 @@ param(
     [ValidateRange(0, 1440)][int]$VoucherWaitMinutes = 120,
     [pscredential]$BmcCredential,
     [securestring]$EdgeUserPassword,
+    [switch]$AllowDefaultMaintenancePassword,
     [switch]$RfsWriteAttribute,
     [switch]$ConfirmNotClustered,
     [switch]$SkipCertificateCheck,
@@ -417,7 +422,7 @@ function Get-ZtpStageCall {
         }
         'Device' {
             $p = [ordered]@{ ParameterFile = $ParameterFile; NodesFile = $NodesFile; Node = $NodeName; TimeoutMinutes = $DeviceTimeoutMinutes; PollIntervalSeconds = $PollIntervalSeconds; EventLogPath = $EventLogPath }
-            if ($EdgeUserPassword) { $p.EdgeUserPassword = $EdgeUserPassword }
+            if ($EdgeUserPassword) { $p.EdgeUserPassword = $EdgeUserPassword } elseif ($AllowDefaultMaintenancePassword) { $p.AllowDefaultPassword = $true }
             if ($MaintenancePort) { $p.Port = $MaintenancePort }
             if ($MaintenanceUser) { $p.UserName = $MaintenanceUser }
             # Device changes are evidence: they go beside the event log, as the BIOS and adapter changes do.
@@ -602,17 +607,18 @@ function Assert-ZtpStageInput {
     switch ($Name) {
         'Resolve' { if ($BootstrapCacheDirectory) { $need.BootstrapCacheDirectory = $BootstrapCacheDirectory } }
         'Bootstrap' { $need.Oem = $Oem; if ($VoucherFolder) { $need.VoucherFolder = $VoucherFolder } else { $need.ImageDirectory = $ImageDirectory; if ($ForExecute) { $need.BmcCredential = $BmcCredential } }; if (-not $SkipAzureCheck -and $ForExecute) { $need.SubscriptionId = $SubscriptionId } }
-        'Device' { $need.ParameterFile = $ParameterFile }
+        'Device' { $need.ParameterFile = $ParameterFile; if ($ForExecute -and -not $AllowDefaultMaintenancePassword) { $need.EdgeUserPassword = $EdgeUserPassword } }
         'Network' { $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName; $need.ParameterFile = $ParameterFile }
         'Handoff' { $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName }
         'Sbe' { $need.InfrastructureFile = $InfrastructureFile }
         'Restore' { if ($ForExecute -and @(Get-ZtpRestoreNeed).Count) { $need.BmcCredential = $BmcCredential; $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName; $need.ParameterFile = $ParameterFile; $need.VoucherDirectory = $VoucherDirectory } }
-        'Media' { if (-not $BootstrapCacheDirectory) { $need.SourcePath = $SourcePath }; $need.ImageDirectory = $ImageDirectory }
+        'Media' { if (-not $BootstrapCacheDirectory) { $need.SourcePath = $SourcePath }; $need.ImageDirectory = $ImageDirectory; if ($ForExecute -and -not $AllowDefaultMaintenancePassword) { $need.EdgeUserPassword = $EdgeUserPassword } }
         'Boot' { $need.Oem = $Oem; $need.ImageDirectory = $ImageDirectory; $need.ShareHost = $ShareHost; if ($ForExecute) { $need.BmcCredential = $BmcCredential } }
         'Vouchers' { $need.VoucherDirectory = $VoucherDirectory; if (-not $VoucherFolder) { $need.ImageDirectory = $ImageDirectory }; if ($ForExecute) { $need.BmcCredential = $BmcCredential } }
         { $_ -in 'Azure', 'Ready' } { $need.SubscriptionId = $SubscriptionId; $need.ResourceGroupName = $ResourceGroupName; $need.ParameterFile = $ParameterFile; $need.VoucherDirectory = $VoucherDirectory }
     }
     $missing = @($need.Keys | Where-Object { -not $need[$_] })
+    if ($missing -contains 'EdgeUserPassword') { throw "Stage ${Name}: no maintenance password. Set provisioning.simplified.maintenance_password (a secret reference) in the infrastructure file, or pass -EdgeUserPassword. The maintenance environment would otherwise keep Microsoft's published default password. -AllowDefaultMaintenancePassword accepts that on an isolated bench." }
     if ($missing.Count -gt 0) { throw "Stage ${Name}: no value for $($missing -join ', ')." }
 }
 

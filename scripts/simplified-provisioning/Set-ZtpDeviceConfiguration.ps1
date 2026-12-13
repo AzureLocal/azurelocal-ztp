@@ -50,7 +50,7 @@ dhcp, dhcp_reservation and preconfigured nodes are only reported, and only when 
 address; they aren't scanned for.
 The service's certificate is self-signed by the maintenance environment and there is no CA to check it against, so this
 script, and only this script's calls, skip the certificate check. The password is the edgeuser password the image was
-built with (-EdgeUserPassword of the Media stage); without one, the maintenance environment's default Password1.
+built with (-EdgeUserPassword of the Media stage). With -Execute and no password the script stops, unless -AllowDefaultPassword is given.
 Without -Execute only reads: it prints what it would do (PLAN: lines) and returns one row per node. With -Execute each
 change is appended to -ChangeLogPath (JSON lines) and the progress goes to -EventLogPath (stage Device).
 .PARAMETER ParameterFile
@@ -63,7 +63,11 @@ maintenance environment has on its provisioning port (the address its console sh
 .PARAMETER Node
 Nodes to handle (default: every node in the parameters file).
 .PARAMETER EdgeUserPassword
-The edgeuser password of the maintenance environment. Without it, Password1.
+The edgeuser password of the maintenance environment (provisioning.simplified.maintenance_password). With -Execute it is required: the script refuses to
+sign in with Microsoft's published default.
+.PARAMETER AllowDefaultPassword
+Explicit opt-in, with -Execute and no -EdgeUserPassword only: sign in with the maintenance environment's published default password
+(Password1) anyway. Only for an isolated bench; it works for anyone who reaches TCP 20001. The default password is never printed or logged.
 .PARAMETER Port
 The REST service port.
 .PARAMETER UserName
@@ -96,6 +100,7 @@ param(
     [Parameter(Mandatory)][string]$NodesFile,
     [string[]]$Node,
     [securestring]$EdgeUserPassword,
+    [switch]$AllowDefaultPassword,
     [ValidateRange(1, 65535)][int]$Port = 20001,
     [ValidateNotNullOrEmpty()][string]$UserName = 'edgeuser',
     [ValidateRange(0, 1440)][int]$TimeoutMinutes = 30,
@@ -127,9 +132,12 @@ if ($Node) {
     if ($unknown.Count -gt 0) { throw "Unknown node(s) $($unknown -join ', '): not in $ParameterFile." }
 }
 $selected = @($nodeEntries | Where-Object { -not $Node -or [string]$_['name'] -in $Node })
+if (-not $EdgeUserPassword -and $Execute -and -not $AllowDefaultPassword) {
+    throw 'No maintenance password: -EdgeUserPassword is not set (provisioning.simplified.maintenance_password in the infrastructure file), so the maintenance environment would keep Microsoft''s published default. Set it (a secret reference), or pass -AllowDefaultPassword to accept the default on an isolated bench.'
+}
 $password = if ($EdgeUserPassword) { $EdgeUserPassword } else { ConvertTo-SecureString 'Password1' -AsPlainText -Force }
 $credential = [pscredential]::new($UserName, $password)
-if (-not $EdgeUserPassword) { Write-ZtpLog 'No -EdgeUserPassword: signing in to the maintenance environment as edgeuser with its default password.' -Level Verbose }
+if (-not $EdgeUserPassword) { Write-ZtpLog 'No -EdgeUserPassword: the maintenance environment''s published default password is used (-AllowDefaultPassword or a plan).' -Level Warning }
 
 # ------------------------------------------------------------------ evidence
 function Send-DeviceEvent([string]$NodeName, [string]$State, [string]$Evidence, [string]$Level = 'Info', [string]$NextAction = '') {

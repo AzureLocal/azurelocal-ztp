@@ -55,7 +55,7 @@ The [infrastructure file reference](./environment-file.md) describes every key Z
 | SMB share | `provisioning.simplified.media_share.name`, `host` or `host_adapter` |
 | Run folders | `provisioning.simplified.media_path`, `evidence_path` |
 | Provisioning administrator | `provisioning.simplified.admin.username`; the vault and secret from `admin.password` (`keyvault://<vault>/<secret>`), and that vault's `subscription_id` and `resource_group` from `key_vaults[]` |
-| The maintenance environment's `edgeuser` password | `provisioning.simplified.maintenance_password`: a secret reference of any provider (a `keyvault://` vault in `key_vaults`, in the provisioning admin vault's subscription). Schema 5.3. Without it: `Password1`. |
+| The maintenance environment's `edgeuser` password | `provisioning.simplified.maintenance_password`: a secret reference of any provider (a `keyvault://` vault in `key_vaults`, in the provisioning admin vault's subscription). Schema 5.3. Required with `-Execute`: without it the run stops (bench-only opt-in `-AllowDefaultMaintenancePassword` keeps `Password1`). |
 | BMC login | `hardware.bmc.username` (a secret reference or the name itself) and `hardware.bmc.password` (a secret reference of any provider). Required. |
 | Vendor | `hardware.vendor` (picks `config/oem/<vendor>.json`, the BMC layer) |
 | Resource provider object ID | `azure.hci_resource_provider_object_id` |

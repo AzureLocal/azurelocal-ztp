@@ -83,6 +83,9 @@ BeforeAll {
         $base = @{ PollIntervalSeconds = 0; TimeoutMinutes = 5; ChangeLogPath = $script:changeLog; EventLogPath = $script:events; InformationAction = 'SilentlyContinue'; WarningAction = 'SilentlyContinue' }
         foreach ($k in $Inputs.Keys) { $base[$k] = $Inputs[$k] }
         foreach ($k in $Arguments.Keys) { $base[$k] = $Arguments[$k] }
+        # -Execute needs a maintenance password; these tests use the explicit bench opt-in unless they set one or say RequirePassword.
+        if ($base.RequirePassword) { $base.Remove('RequirePassword') }
+        elseif ($base.Execute -and -not $base.EdgeUserPassword) { $base.AllowDefaultPassword = $true }
         $base
     }
     $script:run = { param([hashtable]$Inputs, [hashtable]$Arguments = @{}) $a = & $script:argsFor $Inputs $Arguments; & $script:setDevice @a }
@@ -141,6 +144,18 @@ Describe 'Set-ZtpDeviceConfiguration.ps1' {
         Should -Invoke Invoke-RestMethod -ParameterFilter { $SkipCertificateCheck -and $Authentication -eq 'Basic' } -Times 1 -Exactly
     }
 
+    It 'refuses -Execute with no maintenance password before any request, and a plan still works' {
+        $err = { & $script:run (& $script:writeInputs (& $script:static)) @{ Execute = $true; Confirm = $false; RequirePassword = $true } } | Should -Throw '*No maintenance password*' -PassThru
+        $err.Exception.Message | Should -Not -Match 'Password1'
+        @($global:devT_calls).Count | Should -Be 0
+        $null = & $script:run (& $script:writeInputs (& $script:static))
+        @($global:devT_calls).Count | Should -BeGreaterThan 0
+    }
+    It 'signs in with the published default only with -AllowDefaultPassword, and says so without printing it' {
+        $row = & $script:run (& $script:writeInputs (& $script:static)) @{ Execute = $true; Confirm = $false; AllowDefaultPassword = $true }
+        $row.Status | Should -Be 'Changed'
+        $global:devT_calls[0].Password | Should -Be 'Password1'
+    }
     It 'signs in with -EdgeUserPassword when the image was built with one' {
         $global:devT_password = 'Iic-Not-A-Secret-1'
         $edge = ConvertTo-SecureString 'Iic-Not-A-Secret-1' -AsPlainText -Force

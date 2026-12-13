@@ -370,7 +370,7 @@ Describe 'Invoke-ZtpEnvironment.ps1 plan' {
         $script:envRoot = New-TestRepo -Name 'env-repo' -Copy 'Invoke-ZtpEnvironment.ps1', 'ZtpEnvironment.Common.ps1'
         $script:envScript = Join-Path $script:envRoot 'scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1'
         $bin = Join-Path $script:envRoot 'scripts/simplified-provisioning'
-        $params = '$ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $DriverStagingPath, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$Execute'
+        $params = '$ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $DriverStagingPath, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$AllowDefaultMaintenancePassword, [switch]$Execute'
         foreach ($stub in 'Invoke-ZtpProvisioning.ps1') {
             Set-Content -LiteralPath (Join-Path $bin $stub) -Value @"
 [CmdletBinding(SupportsShouldProcess)]
@@ -509,7 +509,7 @@ param($params)
 
     It 'with -Execute writes the run transcript to the evidence folder' {
         $infra = New-TestInfrastructureV5 -Name 'env-transcript'
-        $null = & $script:envScript -InfrastructureFile $infra -Node node-01 -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -Node node-01 -AllowDefaultMaintenancePassword -Execute *>&1
         @(Get-ChildItem -LiteralPath (Join-Path $TestDrive 'data-env-transcript/evidence') -Filter 'node-01.*.transcript.log').Count | Should -Be 1
     }
 
@@ -564,7 +564,7 @@ param($params)
     It 'passes a secret the resolver can''t read on as its exit code (<Code>), before anything changes in Azure, and never names a value' -ForEach @(@{ Code = 2 }, @{ Code = 1 }) {
         $global:ztpE_secretFail = $Code
         $infra = New-TestInfrastructureV5 -Name "env-secret-fail-$Code"
-        $r = Invoke-ForExit -Path $script:envScript -Arguments @{ InfrastructureFile = $infra; Node = 'node-01'; Execute = $true }
+        $r = Invoke-ForExit -Path $script:envScript -Arguments @{ InfrastructureFile = $infra; Node = 'node-01'; Execute = $true; AllowDefaultMaintenancePassword = $true }
         $r.Exit | Should -Be $Code
         $r.Errors | Should -BeLike "*A secret of the infrastructure file couldn't be read: The secret behind keyvault://kv-iic-mgmt-01/bmc-username could not be read*"
         $global:ztpE_calls | Should -Not -Contain 'New-AzResourceGroup rg-iic-azl-01'
@@ -614,7 +614,7 @@ param($params)
 
     It 'with -Execute finds the share host from the named adapter, and asks for the resource provider ID only when the file does not give it' {
         $infra = New-TestInfrastructureV5 -Name 'env-adapter' -Edit { param($d) $d.provisioning.simplified.media_share.Remove('host'); $d.provisioning.simplified.media_share['host_adapter'] = 'Ethernet 2'; $d.azure.Remove('hci_resource_provider_object_id') }
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -AllowDefaultMaintenancePassword -Execute *>&1
         $cfg = Get-Content -LiteralPath (Join-Path $script:envRoot 'config/simplified-provisioning/ztp-provisioning.json') -Raw | ConvertFrom-Json
         $cfg.ShareHost | Should -Be '192.0.2.77'
         $global:ztpE_calls | Should -Contain 'Get-AzADServicePrincipal'
@@ -624,15 +624,15 @@ param($params)
     It 'signs in as the named user-assigned managed identity (client ID or resource ID) with -Execute, and as the system-assigned one without it' {
         $infra = New-TestInfrastructureV5 -Name 'env-mi'
         $global:ztpE_calls.Clear()
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -UseManagedIdentity -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -UseManagedIdentity -AllowDefaultMaintenancePassword -Execute *>&1
         $global:ztpE_calls | Should -Contain 'Connect-AzAccount'
         ($global:ztpE_calls -join "`n") | Should -Not -BeLike '*AccountId=*'
         $global:ztpE_calls.Clear()
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-000000000009 -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-000000000009 -AllowDefaultMaintenancePassword -Execute *>&1
         $global:ztpE_calls | Should -Contain 'Connect-AzAccount AccountId=00000000-0000-0000-0000-000000000009' -Because '-ManagedIdentityId implies the managed identity sign-in'
         $global:ztpE_calls.Clear()
         $rid = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-example'
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId $rid -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId $rid -AllowDefaultMaintenancePassword -Execute *>&1
         $global:ztpE_calls | Should -Contain "Connect-AzAccount AccountId=$rid"
         { & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -ManagedIdentityId 'not an id' } | Should -Throw
     }
@@ -660,7 +660,7 @@ param($params)
 
     It 'with -Execute creates the resource group, reads the BMC login through the toolkit''s resolver, and runs the stages for the nodes; nothing runs after Handoff' {
         $infra = New-TestInfrastructureV5 -Name 'env-execute'
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -AllowDefaultMaintenancePassword -Execute *>&1
         $global:ztpE_calls | Should -Contain 'New-AzResourceGroup rg-iic-azl-01'
         $global:ztpE_calls | Should -Contain 'Resolve keyvault://kv-iic-mgmt-01/bmc-username'
         $global:ztpE_calls | Should -Contain 'Resolve keyvault://kv-iic-mgmt-01/bmc-password'
@@ -680,9 +680,23 @@ param($params)
         $global:ztpE_runs[0].Params.ContainsKey('EdgeUserPassword') | Should -BeFalse -Because 'without provisioning.simplified.maintenance_password the image keeps its default'
     }
 
+    It 'with -Execute and no maintenance password stops with exit code 2 before anything changes, unless the opt-in is given or the run starts after Device' {
+        $infra = New-TestInfrastructureV5 -Name 'env-nopw'
+        $global:ztpE_calls.Clear(); $global:ztpE_runs.Clear()
+        $r = Invoke-ForExit -Path $script:envScript -Arguments @{ InfrastructureFile = $infra; MediaPath = $script:media; Execute = $true }
+        $r.Exit | Should -Be 2
+        $r.Errors | Should -BeLike '*No maintenance password*'
+        $r.Errors | Should -Not -BeLike '*Password1*'
+        $global:ztpE_runs.Count | Should -Be 0
+        $global:ztpE_calls | Should -Not -Contain 'New-AzResourceGroup rg-iic-azl-01'
+        $global:ztpE_calls.Clear(); $global:ztpE_runs.Clear()
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -AllowDefaultMaintenancePassword -Execute *>&1
+        $global:ztpE_runs[0].Params.ContainsKey('EdgeUserPassword') | Should -BeFalse
+    }
+
     It 'takes a BMC user name written as the name without reading it, and any provider''s reference for the password' {
         $infra = New-TestInfrastructureV5 -Name 'env-bmc-name' -Edit { param($d) $d.hardware.bmc.username = 'root'; $d.hardware.bmc.password = 'env://IIC_BMC_PASSWORD' }
-        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -Execute *>&1
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -AllowDefaultMaintenancePassword -Execute *>&1
         $global:ztpE_calls | Should -Contain 'Resolve env://IIC_BMC_PASSWORD'
         @($global:ztpE_calls | Where-Object { $_ -like 'Resolve *' }).Count | Should -Be 1
         $global:ztpE_runs[0].Params['BmcCredential'].UserName | Should -Be 'root'
@@ -692,7 +706,7 @@ param($params)
         $infra = New-TestInfrastructureV5 -Name 'env-device' -Edit {
             param($d) $d.provisioning.simplified['maintenance_password'] = 'keyvault://kv-iic-mgmt-01/edgeuser-password'; $d.nodes[0]['maintenance_address'] = '192.0.2.111'
         }
-        $text = Get-StepText (& $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Execute *>&1)
+        $text = Get-StepText (& $script:envScript -InfrastructureFile $infra -MediaPath $script:media -AllowDefaultMaintenancePassword -Execute *>&1)
         $global:ztpE_calls | Should -Contain 'Resolve keyvault://kv-iic-mgmt-01/edgeuser-password'
         $global:ztpE_runs[0].Params['EdgeUserPassword'] | Should -BeOfType [securestring]
         $text | Should -Not -BeLike '*Iic-Not-A-Secret-1*' -Because 'a secret value is never written'
@@ -722,7 +736,7 @@ Describe 'The toolkit''s real secret resolver (env:// and file://)' {
         $bin = Join-Path $root 'scripts/simplified-provisioning'
         Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value @'
 [CmdletBinding(SupportsShouldProcess)]
-param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$Execute)
+param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$AllowDefaultMaintenancePassword, [switch]$Execute)
 $bound = @{}; foreach ($k in $PSBoundParameters.Keys) { $bound[$k] = $PSBoundParameters[$k] }
 $global:ztpE_runs.Add([pscustomobject]@{ Script = 'Invoke-ZtpProvisioning.ps1'; Params = $bound })
 '@
@@ -1114,7 +1128,7 @@ Describe 'BIOS actions derived from the inventory (schema 5.4)' {
         $root = New-TestRepo -Name 'derived-repo' -Copy 'Invoke-ZtpEnvironment.ps1', 'ZtpEnvironment.Common.ps1'
         Copy-Item -LiteralPath (Join-Path $script:oemRoot 'dell.json') -Destination (Join-Path $root 'config/oem/dell.json')
         $bin = Join-Path $root 'scripts/simplified-provisioning'
-        Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value '[CmdletBinding(SupportsShouldProcess)] param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$Execute)'
+        Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value '[CmdletBinding(SupportsShouldProcess)] param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$AllowDefaultMaintenancePassword, [switch]$Execute)'
         $nodesFile = Join-Path $root 'config/simplified-provisioning/nodes.json'
 
         $bad = New-DerivedFile -Name 'run-bad' -Edit { param($d) $d.nodes[0].san.hbas[0].slot = 'OCP 1' }
@@ -1273,7 +1287,7 @@ Describe 'Invoke-ZtpEnvironment.ps1 settings (schema 5.4)' {
             param([string]$Name, [scriptblock]$Edit, [string]$OemJson)
             $root = if ($OemJson) { New-TestRepo -Name "set-$Name" -Copy 'Invoke-ZtpEnvironment.ps1', 'ZtpEnvironment.Common.ps1' -OemJson $OemJson } else { New-TestRepo -Name "set-$Name" -Copy 'Invoke-ZtpEnvironment.ps1', 'ZtpEnvironment.Common.ps1' }
             $bin = Join-Path $root 'scripts/simplified-provisioning'
-            Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value '[CmdletBinding(SupportsShouldProcess)] param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$Execute)'
+            Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value '[CmdletBinding(SupportsShouldProcess)] param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$AllowDefaultMaintenancePassword, [switch]$Execute)'
             $infra = New-TestInfrastructureV5 -Name "set-$Name" -Edit $Edit
             $null = & (Join-Path $bin 'Invoke-ZtpEnvironment.ps1') -InfrastructureFile $infra *>&1
             [pscustomobject]@{
@@ -1359,13 +1373,13 @@ Describe 'Invoke-ZtpEnvironment.ps1 -Execute honours the Azure and BMC settings 
             $bin = Join-Path $root 'scripts/simplified-provisioning'
             Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value @'
 [CmdletBinding(SupportsShouldProcess)]
-param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$Execute)
+param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$AllowDefaultMaintenancePassword, [switch]$Execute)
 $bound = @{}; foreach ($k in $PSBoundParameters.Keys) { $bound[$k] = $PSBoundParameters[$k] }
 $global:ztpE_runs.Add([pscustomobject]@{ Script = 'Invoke-ZtpProvisioning.ps1'; Params = $bound })
 '@
             $global:ztpE_calls.Clear(); $global:ztpE_runs.Clear(); $global:ztpE_secretFail = 0
             $infra = New-TestInfrastructureV5 -Name "exec-$Name" -Edit $Edit
-            $thrown = try { $null = & (Join-Path $bin 'Invoke-ZtpEnvironment.ps1') -InfrastructureFile $infra -Node node-01 -Execute *>&1; '' } catch { $_.Exception.Message }
+            $thrown = try { $null = & (Join-Path $bin 'Invoke-ZtpEnvironment.ps1') -InfrastructureFile $infra -Node node-01 -AllowDefaultMaintenancePassword -Execute *>&1; '' } catch { $_.Exception.Message }
             $thrown
         }
     }
@@ -1574,7 +1588,7 @@ Describe 'Outbound path and proxy (scenario.outbound_path, networking.outbound.p
             param([string]$Name, [scriptblock]$Edit)
             $root = New-TestRepo -Name "out-$Name" -Copy 'Invoke-ZtpEnvironment.ps1', 'ZtpEnvironment.Common.ps1'
             $bin = Join-Path $root 'scripts/simplified-provisioning'
-            Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value '[CmdletBinding(SupportsShouldProcess)] param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$Execute)'
+            Set-Content -LiteralPath (Join-Path $bin 'Invoke-ZtpProvisioning.ps1') -Value '[CmdletBinding(SupportsShouldProcess)] param($ConfigPath, $NodeName, $BmcCredential, $EdgeUserPassword, $InfrastructureFile, $Node, $EventLogPath, $From, [switch]$ConfirmNotClustered, [switch]$SkipCertificateCheck, [switch]$RetryProvisionOs, [switch]$RebuildImages, [switch]$AllowDefaultMaintenancePassword, [switch]$Execute)'
             $infra = New-TestInfrastructureV5 -Name "out-$Name" -Edit $Edit
             $text = Get-StepText (& (Join-Path $bin 'Invoke-ZtpEnvironment.ps1') -InfrastructureFile $infra *>&1)
             [pscustomobject]@{

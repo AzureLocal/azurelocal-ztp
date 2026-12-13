@@ -418,7 +418,7 @@ function Test-ZtpEnvironment {
     & $check $Environment 'ztp.azl_rp_object_id' 'ztp.azl_rp_object_id' 'guid' -Optional
     $tags = Get-ZtpEnvValue -Environment $Environment -Path 'ztp.tags'
     if ($null -ne $tags -and $tags -isnot [System.Collections.IDictionary]) { $problems.Add('ztp.tags must be a mapping of tag names to values.') }
-    # The maintenance environment's edgeuser password: preset in the image and used by the Device stage. Default Password1.
+    # The maintenance environment's edgeuser password: preset in the image and used by the Device stage. Required with -Execute (Invoke-ZtpEnvironment.ps1 refuses without it).
     $edge = Get-ZtpEnvValue -Environment $Environment -Path 'ztp.maintenance_password_secret'
     if ($null -ne $edge -and "$edge" -ne '' -and -not (Test-ZtpSecretReferenceForm -Value $edge)) { $problems.Add('ztp.maintenance_password_secret must be a secret reference (keyvault://<vault>/<secret>, env://<VARIABLE>, file://<name> or command://<name>).') }
     return $problems.ToArray()

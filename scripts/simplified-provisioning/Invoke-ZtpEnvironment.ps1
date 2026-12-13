@@ -68,6 +68,10 @@
     Implies -UseManagedIdentity. Without it, -UseManagedIdentity uses the host's system-assigned identity. A host with several
     managed identities needs it. A managed identity belongs to one tenant: it signs in only to the tenant of the host's
     subscription, so a host in another tenant cannot use its identity for the cluster's tenant (use a service principal there).
+.PARAMETER AllowDefaultMaintenancePassword
+    Explicit opt-in for an isolated bench: with -Execute, continue although provisioning.simplified.maintenance_password isn't set, so
+    the maintenance environment keeps Microsoft's published default password. Without it, a run that reaches the Media or Device
+    stage and has no maintenance password stops with exit code 2 before anything changes.
 .PARAMETER Execute
     Make the changes. Without it this is a plan.
 .EXAMPLE
@@ -84,6 +88,7 @@ param(
     [string]$EvidencePath,
     [string]$ValidatorPath,
     [switch]$UseManagedIdentity,
+    [switch]$AllowDefaultMaintenancePassword,
     [ValidatePattern('^[0-9a-fA-F-]{36}$|^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.ManagedIdentity/userAssignedIdentities/[^/]+$')][string]$ManagedIdentityId,
     [switch]$Execute
 )
@@ -392,6 +397,12 @@ if (-not $Execute) {
 # use is exit code 2, one it can't read exit code 1, before anything changes.
 Set-AzContext -Tenant $tenant -Subscription $vaultSub -Scope Process -WarningAction SilentlyContinue | Out-Null
 try {
+    # No maintenance password: the maintenance environment keeps Microsoft's published default. Refuse before anything changes.
+    $needsPassword = (-not $From) -or ($From -in 'Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device')
+    if (-not $edgeReference -and $needsPassword -and -not $AllowDefaultMaintenancePassword) {
+        Write-Error "No maintenance password: provisioning.simplified.maintenance_password isn't set in $InfrastructureFile, so the maintenance environment would keep Microsoft's published default password. Set it (a secret reference, e.g. keyvault://<vault>/<secret>), or pass -AllowDefaultMaintenancePassword to accept the default on an isolated bench. Nothing was changed." -ErrorAction Continue
+        exit 2
+    }
     $bmc = Get-ZtpBmcCredential -Environment $env_
     # The maintenance environment's edgeuser password: the image builder presets it, and the Device stage signs in with it.
     $edgePassword = if ($edgeReference) { Get-ZtpSecret -Reference $edgeReference -Infrastructure $env_._source.infrastructure } else { $null }
@@ -424,7 +435,7 @@ try {
         Execute              = $true
         Confirm              = $false
     }
-    if ($edgePassword) { $run.EdgeUserPassword = $edgePassword }
+    if ($edgePassword) { $run.EdgeUserPassword = $edgePassword } elseif ($AllowDefaultMaintenancePassword) { $run.AllowDefaultMaintenancePassword = $true }
     if ($From) { $run.From = $From }
     # A run that builds media (from the start, Resolve or Media) is a fresh provisioning, so replace this tool's own images.
     if (-not $From -or $From -in 'Resolve', 'Media') { $run.RebuildImages = $true }

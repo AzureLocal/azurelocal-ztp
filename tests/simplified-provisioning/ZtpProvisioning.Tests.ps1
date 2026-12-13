@@ -21,7 +21,7 @@ BeforeAll {
     'TimeoutMinutes', 'Action', 'Remove', 'SharePath', 'Stage', 'SubscriptionId', 'ResourceGroupName', 'ParameterFile', 'VoucherPath', 'OsVersion',
     'SiteMode', 'Node', 'DeploymentName', 'AdminPassword', 'PollIntervalSeconds', 'RetryProvisionOs', 'ArcMachineNameMapPath', 'ExpectedMachineName',
     'Version', 'CacheDirectory', 'IncludePreview', 'MaxTrain', 'Oem', 'EventLogPath', 'VoucherTimeoutMinutes',
-    'SkipAzureCheck', 'AllowedSourceAddress', 'BmcCredential', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild'
+    'SkipAzureCheck', 'AllowedSourceAddress', 'BmcCredential', 'ImageBuiltAt', 'ResetAt', 'Location', 'InfrastructureFile', 'HandoffPath', 'ManagementAddressCheck', 'OutputPath', 'Format', 'BiosLogPath', 'ChangeLogPath', 'AdaptersTimeoutMinutes', 'SizeBytes', 'AccountName', 'StallMinutes', 'Port', 'UserName', 'BiosTimeoutMinutes', 'Original', 'RestoredBios', 'ApplyThroughAzure', 'ConnectedSince', 'ImageEmptyAtBuild', 'AllowDefaultPassword'
     $paramBlock = ($names | ForEach-Object { "[object]`$$_" }) -join ', '
     foreach ($script in 'New-ZtpVirtualUsbImage.ps1', 'Start-MaintenanceBoot.ps1', 'Wait-ZtpVoucher.ps1', 'Mount-ZtpVirtualUsb.ps1', 'Publish-MaintenanceIso.ps1',
         'Invoke-ZtpAzureProvisioning.ps1', 'Test-ProvisionedMachines.ps1', 'Get-ZtpBootstrapIso.ps1', 'Wait-ZtpBootstrapComplete.ps1',
@@ -71,7 +71,7 @@ if (`$global:ztpRunBehavior.ContainsKey('$script')) { & `$global:ztpRunBehavior[
             VoucherDirectory = $script:vouchers; SubscriptionId = '00000000-0000-0000-0000-000000000000'; ResourceGroupName = 'rg-iic-azl-01'
             ParameterFile = 'main.parameters.json'; InfrastructureFile = (Join-Path $TestDrive 'infrastructure.yml'); StageScriptRoot = $script:stubRoot; StatePath = $script:statePath
             InformationAction = 'SilentlyContinue'; WarningAction = 'SilentlyContinue'; EventLogPath = (Join-Path $TestDrive 'events.jsonl'); HandoffPath = (Join-Path $TestDrive 'handoff.json')
-            ClusterInputsPath = (Join-Path $TestDrive 'inputs.yaml'); Oem = 'Dell'
+            ClusterInputsPath = (Join-Path $TestDrive 'inputs.yaml'); Oem = 'Dell'; AllowDefaultMaintenancePassword = $true
         }
         foreach ($k in $Arguments.Keys) { $base[$k] = $Arguments[$k] }
         foreach ($k in @($base.Keys)) { if ($base[$k] -is [string] -and $base[$k] -eq '<unset>') { $base.Remove($k) } }
@@ -285,6 +285,21 @@ Describe 'Invoke-ZtpProvisioning.ps1' {
         $plan.Count | Should -Be 1
         $plan[0].Params.ContainsKey('Execute') | Should -BeFalse
         $out | Should -Contain 'PLAN: node-01: ApplyConfiguration on Port1'
+    }
+
+    It 'refuses -Execute for the Media and Device stages with no maintenance password, before a stage runs, and never prints a secret' {
+        foreach ($stage in 'Media', 'Device') {
+            $global:ztpRunCalls.Clear()
+            $err = { & $script:invoke @{ Execute = $true; Stage = $stage; Confirm = $false; AllowDefaultMaintenancePassword = $false } } | Should -Throw '*no maintenance password*' -PassThru
+            ($err.Exception.Message) | Should -Not -Match 'Password1'
+            @($global:ztpRunCalls).Count | Should -Be 0
+        }
+    }
+    It 'plans without a maintenance password, and passes AllowDefaultPassword to the Device stage only on the explicit opt-in' {
+        $null = & $script:invoke @{ Stage = 'Device'; AllowDefaultMaintenancePassword = $false }
+        $global:ztpRunCalls.Clear()
+        $null = & $script:invoke @{ Execute = $true; Stage = 'Device'; Confirm = $false }
+        ($global:ztpRunCalls | Where-Object Script -EQ 'Set-ZtpDeviceConfiguration.ps1').Params.AllowDefaultPassword | Should -BeTrue
     }
 
     It 'Device sets the address in the maintenance environment before the claim, with the edgeuser password, and lets a node without a maintenance address through' {
