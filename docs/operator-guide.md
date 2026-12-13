@@ -365,6 +365,23 @@ Before it writes the handoff, the run has checked each node:
 | The reserved address on the adapter with the management MAC | Network (Mode A). The handoff records it as `managementAddressVerified`. |
 | The `bios_during_provisioning` values set back | Restore. The handoff records them as `biosRestored`. |
 
+### Verify the Arc machines without the portal
+
+The portal label **Ready to cluster** is not a field. It is the combination of three fields, all read from Azure: the edge machine's lifecycle is `Provisioned`, its `machineState` is `Purposed`, and the Arc machine is `Connected`. The four mandatory extensions must also be `Succeeded`. The Arc machine's `osName` reads `windows` on Azure Local; the product is in `osSku` (`Azure Stack HCI`), so a query that selects `osName` and expects `Azure Stack HCI` finds nothing.
+
+`Test-ZtpArcMachines.ps1` checks all of it for every node of the infrastructure file, read-only, with a service principal or a managed identity as well as a signed-in user, and exits non-zero on any failure:
+
+```powershell
+# Service principal: sign in in the same session first. Managed identity: add -UseManagedIdentity (and -ManagedIdentityId for a user-assigned one).
+./scripts/simplified-provisioning/Test-ZtpArcMachines.ps1 -InfrastructureFile ./infrastructure.yml
+```
+
+The same check by CLI, for one Arc machine, with the field that holds the product:
+
+```powershell
+az connectedmachine show --subscription <subscription-id> --resource-group <managed-resource-group> --name <arc-machine-name> --query "{status:status, osName:osName, osSku:osSku}"
+```
+
 That's ZTP's result. It doesn't check DHCP on the other ports, DNS or time on the host, or the deployment admin; those belong to [OS configuration](#whats-next-os-configuration).
 
 ## What to hand to the cluster deployment
