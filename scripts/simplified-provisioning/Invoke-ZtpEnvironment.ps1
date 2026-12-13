@@ -16,10 +16,12 @@
     through Azure's per-NIC API and moves it there if needed. The Restore stage sets the BIOS values that were changed for
     the install only (bios_during_provisioning) back, restarts the node and waits until it is Connected again. ZTP ends
     at the Handoff: each machine is Provisioned in Azure and Arc-connected, with its management address on the management
-    port. OEM drivers, the SBE in C:\SBE, DHCP off on the other ports, DNS and time on the host, and the deployment admin
-    are OS configuration (azurelocal-toolkit Phase 03), which comes next, before Validate and Deploy:
+    port. The last stage (Sbe) then calls the azurelocal-toolkit to side-load the OEM SBE into C:\SBE and install the network
+    drivers (hardware.sbe.delivery: winrm_copy, node_pull or skip). The static management address by MAC, DHCP off on the
+    other ports, DNS and time on the host, and the deployment admin are OS configuration (azurelocal-toolkit Phase 03), which
+    comes next, before Validate and Deploy:
     https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/. The provisioned OS
-    names the ports Port0 to Port6, so find them by MAC there. The SBE settings (hardware.sbe) are accepted and ignored.
+    names the ports Port0 to Port6, so find them by MAC there. The SBE settings (hardware.sbe) are read by the last stage, through the toolkit.
 
     Secrets: hardware.bmc.username and .password and provisioning.simplified.maintenance_password are secret references
     (keyvault://, env://, file:// or command://) read by the toolkit's one resolver, scripts/common/secrets/AzlSecret.psm1,
@@ -72,7 +74,7 @@
 param(
     [Parameter(Mandatory)][string]$InfrastructureFile,
     [string[]]$Node,
-    [ValidateSet('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff')][string]$From,
+    [ValidateSet('Resolve', 'Media', 'Boot', 'Bootstrap', 'Vouchers', 'Device', 'Azure', 'Ready', 'Network', 'Restore', 'Handoff', 'Sbe')][string]$From,
     [string]$MediaPath,
     [string]$EvidencePath,
     [string]$ValidatorPath,
@@ -152,7 +154,7 @@ $nodeList = @($env_.cluster_nodes)
 $provisioningNetwork = [string](Get-ZtpEnvValue -Environment $env_ -Path 'network_intents.management.provisioning_network')
 if (-not $provisioningNetwork) { $provisioningNetwork = 'dhcp' }
 $Node = @(Resolve-ZtpNodeSelection -Environment $env_ -Node $Node)
-# No SBE: the OS install discovers its own, and staging one is OS configuration (hardware.sbe is accepted and ignored).
+# The SBE: the last stage (Sbe) side-loads it through the toolkit, from hardware.sbe of the file (Invoke-ZtpSbeAndDrivers.ps1).
 
 # Each set of nodes keeps its own state, so proving one node never disturbs another's run.
 $runName = $Node -join '+'
@@ -313,11 +315,15 @@ $bicepParameters = [ordered]@{
         # Public for scenario.outbound_path direct, Proxy for proxy. The proxy URL and bypass list go to each maintenance
         # environment (the Device stage): the site setting's own proxy properties aren't published (see docs/variables-audit.md).
         connectivity_type         = @{ value = $outbound.ConnectivityType }
+        # The Arc gateway resource ID (empty without a gateway), built from networking.outbound.arc_gateway and the subscription
+        # of the machines: never a literal in the template.
+        arc_gateway_resource_id   = @{ value = (Get-ZtpArcGatewayResourceId -Environment $env_ -SubscriptionId $clusterSub -DefaultResourceGroup $rg) }
     }
 }
 $bicepParameters | ConvertTo-Json -Depth 10 | Set-Content $parameters
 
 [ordered]@{
+    InfrastructureFile             = (Resolve-Path -LiteralPath $InfrastructureFile).Path
     BootstrapCacheDirectory        = (Resolve-Path $media).Path
     BootstrapVersion               = [string]$ztp.provisioning_iso
     IncludePreview                 = (ConvertTo-ZtpBoolean (& $setting 'ztp.include_preview' $false) 'ztp.include_preview')

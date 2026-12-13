@@ -33,12 +33,22 @@ The internal keys (in memory only; no file is written in this shape):
                                                           reaches Azure: dhcp, DHCP on the management network
                                                           (Mode A or B); static, none there (Mode C: another port
                                                           with role provisioning must have DHCP))
-    network_intents.outbound.path                        (optional; direct (default) or proxy: how the machines reach
-                                                          Azure. Schema 5: scenario.outbound_path. Arc gateway paths
-                                                          are refused: simplified provisioning doesn't support them)
-    network_intents.outbound.proxy.url, .bypass          (with path proxy; schema 5 networking.outbound.proxy: the site
-                                                          connectivity is Proxy and the Device stage sends the URL and
-                                                          bypass list to each maintenance environment)
+    network_intents.outbound.path                        (optional; direct (default), proxy, arc_gateway,
+                                                          proxy_arc_gateway or private_path: how the machines reach
+                                                          Azure. Schema 5: scenario.outbound_path. ZTP supports the Arc
+                                                          gateway paths)
+    network_intents.outbound.proxy.url, .bypass          (with path proxy or proxy_arc_gateway; schema 5
+                                                          networking.outbound.proxy: the site connectivity is Proxy and
+                                                          the Device stage sends the URL and bypass list to each
+                                                          maintenance environment)
+    network_intents.outbound.arc_gateway.name, .resource_group  (required name with arc_gateway and proxy_arc_gateway,
+                                                          optional with private_path; schema 5
+                                                          networking.outbound.arc_gateway. The Arc gateway resource ID is
+                                                          built from them at run time (Get-ZtpArcGatewayResourceId) and
+                                                          goes to each edge machine as arcGatewayResourceId)
+    network_intents.outbound.private_path.firewall_private_ip, .firewall_port, .proxy_bypass  (with path private_path;
+                                                          schema 5 networking.outbound.private_path: the Azure Firewall
+                                                          explicit proxy is the machines' proxy server)
     hardware.bios, cluster_nodes[].bios                  (optional; BIOS attribute -> string value: the machine's final
                                                           state, set by the Boot stage)
     hardware.bios_during_provisioning, cluster_nodes[].bios_during_provisioning (optional; temporary values for the
@@ -66,9 +76,9 @@ The internal keys (in memory only; no file is written in this shape):
     ztp.media_path      downloads, images, vouchers and run state  (default %ProgramData%\AzureLocalZtp\<site_name>\media)
     ztp.evidence_path   the event log, change logs and run logs    (default %ProgramData%\AzureLocalZtp\<site_name>\evidence)
     Neither may be inside a git working tree: Resolve-ZtpDataPath refuses one, and creates the folder.
-ZTP ends at the Handoff, so it reads nothing for OS configuration: hardware.sbe (the SBE), identity.local_admin (the
-deployment admin), networking.ntp_servers and the other ports' settings may stay in the file and are ignored
-(Get-ZtpEnvironmentNote names the SBE).
+ZTP reads hardware.sbe only in its last stage (SBE and drivers), through the toolkit (Invoke-ZtpSbeAndDrivers.ps1), so it is not mapped
+here. identity.local_admin (the deployment admin), networking.ntp_servers and the other ports' settings are OS configuration:
+they may stay in the file and are ignored.
 #>
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -300,24 +310,41 @@ function Test-ZtpEnvironment {
     # the site's Manual setting and the claim's Manual adapter (site, for environments without the Device stage).
     $method = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.management.static_method'
     if ($null -ne $method -and "$method" -ne '' -and ([string]$method).ToLowerInvariant() -notin 'device', 'site') { $problems.Add("network_intents.management.static_method must be device or site, not '$method'.") }
-    # How the machines reach Azure. Simplified machine provisioning takes direct or proxy: Learn says Azure Arc gateway isn't
-    # supported with it in the preview, and private_path registers through an Arc gateway.
+    # How the machines reach Azure: direct, proxy, or one of the Arc gateway paths (arc_gateway, proxy_arc_gateway, private_path).
+    # ZTP supports the Arc gateway (Learn: Register Azure Local with Azure Arc using Arc gateway, 2506 and later; DC-025). The
+    # gateway is named by networking.outbound.arc_gateway.name and .resource_group; its resource ID is built at run time.
     $outPath = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.path'
     if ($null -ne $outPath -and "$outPath" -ne '') {
-        if ([string]$outPath -cin 'arc_gateway', 'proxy_arc_gateway', 'private_path') { $problems.Add("network_intents.outbound.path is '$outPath'; Azure Arc gateway isn't supported with simplified machine provisioning in the preview, and private_path registers through an Arc gateway. ZTP provisions with direct or proxy.") }
-        elseif ([string]$outPath -cnotin 'direct', 'proxy') { $problems.Add("network_intents.outbound.path must be direct or proxy (case matters), not '$outPath'.") }
+        if ([string]$outPath -cnotin 'direct', 'proxy', 'arc_gateway', 'proxy_arc_gateway', 'private_path') { $problems.Add("network_intents.outbound.path must be direct, proxy, arc_gateway, proxy_arc_gateway or private_path (case matters), not '$outPath'.") }
     }
-    if ([string]$outPath -ceq 'proxy') {
+    if ([string]$outPath -cin 'arc_gateway', 'proxy_arc_gateway') {
+        $gatewayName = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.arc_gateway.name'
+        if (-not (& $isText $gatewayName)) { $problems.Add("network_intents.outbound.arc_gateway.name is required when network_intents.outbound.path is $outPath.") }
+    }
+    $gatewayName = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.arc_gateway.name'
+    if ((& $isText $gatewayName) -and [string]$gatewayName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,89}$') { $problems.Add("network_intents.outbound.arc_gateway.name '$gatewayName' isn't an Azure resource name.") }
+    $gatewayGroup = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.arc_gateway.resource_group'
+    if ($null -ne $gatewayGroup -and "$gatewayGroup" -ne '' -and [string]$gatewayGroup -notmatch '^[-\w\._\(\)]{1,90}$') { $problems.Add("network_intents.outbound.arc_gateway.resource_group '$gatewayGroup' isn't an Azure resource group name.") }
+    if ([string]$outPath -ceq 'private_path') {
+        # The Azure Firewall explicit proxy is the machines' proxy server on this path, so the maintenance environment gets it as one.
+        $firewallIp = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.private_path.firewall_private_ip'
+        $firewallPort = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.private_path.firewall_port'
+        $privateBypass = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.private_path.proxy_bypass'
+        if ($privateBypass -isnot [System.Collections.IList] -or @($privateBypass).Count -eq 0) { $problems.Add('network_intents.outbound.private_path.proxy_bypass must be a non-empty list when network_intents.outbound.path is private_path (the maintenance environment needs at least one entry with a proxy URL).') }
+        if (-not (& $isIp ([string]$firewallIp))) { $problems.Add('network_intents.outbound.private_path.firewall_private_ip is required when network_intents.outbound.path is private_path: the Azure Firewall explicit proxy is the machines'' proxy server.') }
+        if ($null -eq $firewallPort -or "$firewallPort" -notmatch '^\d{1,5}$' -or [int]$firewallPort -lt 1 -or [int]$firewallPort -gt 65535) { $problems.Add('network_intents.outbound.private_path.firewall_port is required when network_intents.outbound.path is private_path (1 to 65535).') }
+    }
+    if ([string]$outPath -cin 'proxy', 'proxy_arc_gateway') {
         # Learn (Register Azure Local with Azure Arc, and Decision 10 of the network considerations): a plain proxy, no PAC file,
         # no credentials, no .local domain; the bypass list holds each machine's address and NetBIOS name, the cluster's, and
         # the infrastructure addresses, with localhost instead of <local> and wildcards instead of CIDR.
         $proxyUrl = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.proxy.url'
-        if (-not (& $isText $proxyUrl)) { $problems.Add('network_intents.outbound.proxy.url is required when network_intents.outbound.path is proxy.') }
+        if (-not (& $isText $proxyUrl)) { $problems.Add('network_intents.outbound.proxy.url is required when network_intents.outbound.path is '+$outPath+'.') }
         elseif ([string]$proxyUrl -notmatch '^https?://[A-Za-z0-9.-]+(:\d{1,5})?/?$') { $problems.Add("network_intents.outbound.proxy.url must be http://<host>:<port> (or https://), a plain proxy without credentials, path or PAC file, not '$proxyUrl'.") }
         elseif (([uri][string]$proxyUrl).Host -like '*.local') { $problems.Add("network_intents.outbound.proxy.url '$proxyUrl' is in a .local domain, which Azure Local doesn't support for the proxy.") }
         $bypass = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.proxy.bypass'
         if ($bypass -isnot [System.Collections.IList] -or @($bypass).Count -eq 0 -or @($bypass | Where-Object { -not (& $isText $_) }).Count) {
-            $problems.Add('network_intents.outbound.proxy.bypass must be a non-empty list when network_intents.outbound.path is proxy: each machine''s address and NetBIOS name, the cluster''s, and the infrastructure addresses (the maintenance environment needs at least one entry with a proxy URL).')
+            $problems.Add('network_intents.outbound.proxy.bypass must be a non-empty list when network_intents.outbound.path is ' + $outPath + ': each machine''s address and NetBIOS name, the cluster''s, and the infrastructure addresses (the maintenance environment needs at least one entry with a proxy URL).')
         }
         else {
             foreach ($b in @($bypass)) {
@@ -447,7 +474,7 @@ function Get-ZtpEnvironmentNote {
     # Read-ZtpInfrastructure records the keys it ignores in _source.ignored.
     $origin = $Environment['_source']
     if ($origin -isnot [System.Collections.IDictionary]) { return }
-    foreach ($k in @($origin['ignored'])) { if ($k) { "$k ignored: SBE belongs to OS configuration." } }
+    foreach ($k in @($origin['ignored'])) { if ($k) { "$k ignored: read by a later phase." } }
 }
 
 function Get-ZtpEnvironmentPort {
@@ -646,26 +673,60 @@ function Get-ZtpStaticMethod {
 function Get-ZtpOutbound {
     <#
     .SYNOPSIS
-    How the machines reach Azure, from network_intents.outbound (schema 5: scenario.outbound_path and
-    networking.outbound.proxy): Path (direct or proxy), the site's ConnectivityType (Public or Proxy), and for a proxy the
-    ProxyUrl and ProxyBypass list the Device stage sends to each maintenance environment. Test-ZtpEnvironment checks the
-    values first; this only reads them.
+    How the machines reach Azure, from network_intents.outbound (schema 5: scenario.outbound_path,
+    networking.outbound.proxy, .arc_gateway and .private_path): Path (direct, proxy, arc_gateway, proxy_arc_gateway or
+    private_path), the site's ConnectivityType (Public, or Proxy when the path has a proxy), the ProxyUrl and ProxyBypass
+    list the Device stage sends to each maintenance environment, and ArcGatewayName and ArcGatewayResourceGroup (empty
+    without a gateway; Get-ZtpArcGatewayResourceId builds the resource ID). For private_path the proxy is the Azure Firewall
+    explicit proxy, http://<firewall_private_ip>:<firewall_port>. Test-ZtpEnvironment checks the values first; this only reads them.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][System.Collections.IDictionary]$Environment)
     $path = [string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.path')
-    if ($path -cne 'proxy') { return [pscustomobject]@{ Path = $(if ($path) { $path } else { 'direct' }); ConnectivityType = 'Public'; ProxyUrl = ''; ProxyBypass = @() } }
-    $listed = Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.proxy.bypass'
-    $bypass = @($listed | Where-Object { $null -ne $_ -and ([string]$_).Trim() } | ForEach-Object { ([string]$_).Trim() })
+    if (-not $path) { $path = 'direct' }
+    $clean = { param($list) @($list | Where-Object { $null -ne $_ -and ([string]$_).Trim() } | ForEach-Object { ([string]$_).Trim() }) }
+    $url = ''
+    $bypass = @()
+    if ($path -cin 'proxy', 'proxy_arc_gateway') {
+        $url = [string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.proxy.url')
+        $bypass = & $clean (Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.proxy.bypass')
+    }
+    elseif ($path -ceq 'private_path') {
+        $url = "http://$([string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.private_path.firewall_private_ip')):$([string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.private_path.firewall_port'))"
+        $bypass = & $clean (Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.private_path.proxy_bypass')
+    }
+    $withGateway = $path -cin 'arc_gateway', 'proxy_arc_gateway', 'private_path'
     [pscustomobject]@{
-        Path             = 'proxy'
-        ConnectivityType = 'Proxy'
-        ProxyUrl         = [string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.proxy.url')
-        ProxyBypass      = $bypass
+        Path                   = $path
+        ConnectivityType       = $(if ($url) { 'Proxy' } else { 'Public' })
+        ProxyUrl               = $url
+        ProxyBypass            = $bypass
+        ArcGatewayName         = $(if ($withGateway) { [string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.arc_gateway.name') } else { '' })
+        ArcGatewayResourceGroup = $(if ($withGateway) { [string](Get-ZtpEnvValue -Environment $Environment -Path 'network_intents.outbound.arc_gateway.resource_group') } else { '' })
     }
 }
 
+function Get-ZtpArcGatewayResourceId {
+    <#
+    .SYNOPSIS
+    The Arc gateway's resource ID, built from the infrastructure file's gateway name and resource group and the subscription
+    the machines are provisioned in (Learn: the Arc gateway is in the same subscription used to deploy Azure Local). Empty
+    when the outbound path names no gateway. Nothing is hardcoded: the subscription and the default resource group are
+    parameters.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Environment,
+        [Parameter(Mandatory)][string]$SubscriptionId,
+        [Parameter(Mandatory)][string]$DefaultResourceGroup
+    )
+    $outbound = Get-ZtpOutbound -Environment $Environment
+    if (-not $outbound.ArcGatewayName) { return '' }
+    $group = if ($outbound.ArcGatewayResourceGroup) { $outbound.ArcGatewayResourceGroup } else { $DefaultResourceGroup }
+    return "/subscriptions/$SubscriptionId/resourceGroups/$group/providers/Microsoft.HybridCompute/gateways/$($outbound.ArcGatewayName)"
+}
 function Get-ZtpManagementAssignment {
     <#
     .SYNOPSIS
@@ -1319,8 +1380,7 @@ function ConvertFrom-ZtpInfrastructureV5 {
     foreach ($k in 'vendor', 'model') { & $put $env_.hardware $k (& $v "hardware.$k") }
     if ((& $v 'hardware.bios') -is [System.Collections.IDictionary]) { $env_.hardware['bios'] = & $v 'hardware.bios' }
     if ((& $v 'hardware.bios_during_provisioning') -is [System.Collections.IDictionary]) { $env_.hardware['bios_during_provisioning'] = & $v 'hardware.bios_during_provisioning' }
-    # identity.local_admin (the deployment admin), networking.ntp_servers and hardware.sbe aren't mapped: OS configuration
-    # and deployment read them; ZTP doesn't.
+    # identity.local_admin (the deployment admin) and networking.ntp_servers aren't mapped: OS configuration and deployment read\n    # them; ZTP doesn't. hardware.sbe isn't mapped either: the last stage (Invoke-ZtpSbeAndDrivers.ps1) reads it from the parsed file.
     $env_['network_intents'] = [ordered]@{ management = $mgmt }
     # How the machines reach Azure: scenario.outbound_path, and the proxy of networking.outbound for the path proxy.
     $outbound = [ordered]@{}
@@ -1330,6 +1390,18 @@ function ConvertFrom-ZtpInfrastructureV5 {
         & $put $proxy 'url' (& $v 'networking.outbound.proxy.url')
         if ($null -ne (& $v 'networking.outbound.proxy.bypass')) { $proxy['bypass'] = & $v 'networking.outbound.proxy.bypass' }
         $outbound['proxy'] = $proxy
+    }
+    # The Arc gateway (name and resource group; the resource ID is built at run time) and the private path's firewall proxy.
+    if ((& $v 'networking.outbound.arc_gateway') -is [System.Collections.IDictionary]) {
+        $gateway = [ordered]@{}
+        foreach ($k in 'name', 'resource_group') { & $put $gateway $k (& $v "networking.outbound.arc_gateway.$k") }
+        if ($gateway.Count) { $outbound['arc_gateway'] = $gateway }
+    }
+    if ((& $v 'networking.outbound.private_path') -is [System.Collections.IDictionary]) {
+        $private = [ordered]@{}
+        foreach ($k in 'firewall_private_ip', 'firewall_port') { & $put $private $k (& $v "networking.outbound.private_path.$k") }
+        if ($null -ne (& $v 'networking.outbound.private_path.proxy_bypass')) { $private['proxy_bypass'] = & $v 'networking.outbound.private_path.proxy_bypass' }
+        if ($private.Count) { $outbound['private_path'] = $private }
     }
     if ($outbound.Count) { $env_.network_intents['outbound'] = $outbound }
     $env_['cluster_nodes'] = $nodes.ToArray()
@@ -1467,6 +1539,10 @@ function Read-ZtpInfrastructure {
         if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw "The toolkit module $module doesn't exist." }
         Import-Module $module -Force -ErrorAction Stop
         foreach ($finding in @(Test-AzlInfrastructure -Path $full)) {
+            # The toolkit's AZL-016 still says the Arc gateway isn't supported with simplified machine provisioning. ZTP supports
+            # it (Learn: Register Azure Local with Azure Arc using Arc gateway, 2506 and later; DC-025), so that one finding is
+            # not a problem here. The government-cloud half of AZL-016 stays. Drop this when the toolkit rule is fixed.
+            if ($finding.Id -eq 'AZL-016' -and [string]$finding.Message -like "*isn't supported with simplified machine provisioning*") { continue }
             $line = "$($finding.Id) $($finding.Path): $($finding.Message)"
             if ($finding.Severity -eq 'error') { $problems.Add($line) } elseif ($finding.Severity -eq 'warning') { $warnings.Add($line) }
         }
@@ -1478,7 +1554,7 @@ function Read-ZtpInfrastructure {
     $env_ = ConvertFrom-ZtpInfrastructureV5 -Data $data
     $env_['_source'] = [ordered]@{
         format = 'schema5'; schema_version = $version; path = $full; validator = $validator; problems = $problems.ToArray(); warnings = $warnings.ToArray()
-        ignored = @(if ((Get-ZtpEnvValue -Environment $data -Path 'hardware.sbe') -is [System.Collections.IDictionary]) { 'hardware.sbe' })
+        ignored = @()
         infrastructure = $data
     }
     return $env_

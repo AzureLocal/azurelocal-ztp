@@ -2,7 +2,7 @@
 # toolkit's validator). Two nodes with six ports each: management on the two onboard LOMs (access ports, static), compute
 # and the maintenance environment's way to Azure on two 100G ports, storage on the other two. Placeholder values only:
 # the example company Infinite Improbability Corp (iic-* names), documentation addresses (RFC 5737 IPv4, RFC 7042 MACs)
-# and all-zero GUIDs. hardware.sbe is for OS configuration and deployment; ZTP doesn't read it.
+# and all-zero GUIDs. hardware.sbe is read by the last stage (SBE and drivers), through the toolkit.
 _metadata:
   schema_version: "5.2.0"
 

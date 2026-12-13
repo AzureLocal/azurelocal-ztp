@@ -3,8 +3,10 @@
 // Every resource shape is the one the Azure portal deploys (Machine provisioning (preview) > Provision): a Microsoft.Edge
 // site, a Microsoft.Edge/configurations resource with its network, time, connectivity and security settings, the site
 // configurationReference, the Azure Local resource-provider role, one Microsoft.AzureStackHCI/edgeMachines per node, and
-// the edge machine's constrained role delegations on the resource group and on the Key Vault. Arc gateway (not supported in
-// the preview) and the AKS scenario of the portal template are left out.
+// the edge machine's constrained role delegations on the resource group and on the Key Vault. The Arc gateway is supported:
+// arc_gateway_resource_id goes to each edge machine as arcGatewayResourceId (EdgeMachineProperties, 2026-10-01; the Learn
+// article on simplified machine provisioning that says it is not supported in the preview is stale, DC-025). The AKS scenario
+// of the portal template is left out.
 // RULES: no literal tenant, subscription, address or name; the ownership vouchers arrive only as a secure run-time object
 // (never in a file); the administrator password never enters the template - only the ARM ID of the Key Vault secret that
 // holds it (the service rejects the https secret URI).
@@ -76,6 +78,8 @@ param ntp_server string = ''
 param alternate_ntp_server string = ''
 @description('Connectivity settings: Public or Proxy.')
 param connectivity_type string = 'Public'
+@description('Resource ID of the Azure Arc gateway the machines register through (Azure Local registration with Arc gateway, 2506 and later). Empty = no gateway. Built at run time from networking.outbound.arc_gateway of the infrastructure file; never a literal.')
+param arc_gateway_resource_id string = ''
 
 // ------------------------------------------------------------------ run-time inputs (the script; never in a file)
 @secure()
@@ -278,6 +282,7 @@ resource edgeMachines 'Microsoft.AzureStackHCI/edgeMachines@2026-10-01' = [
     }
     properties: {
       arcMachineResourceGroupId: managedResourceGroupId
+      arcGatewayResourceId: empty(arc_gateway_resource_id) ? null : arc_gateway_resource_id
       arcMachineResourceId: '${managedResourceGroupId}/providers/Microsoft.HybridCompute/machines/${empty(node.?arc_machine_name ?? '') ? node.name : node.arc_machine_name}'
       siteDetails: {
         siteResourceId: site.id

@@ -215,13 +215,14 @@ Describe 'Checking the infrastructure file' {
             @(Test-ZtpEnvironment -Environment $e).Count | Should -Be 0 -Because "$reference is a secret reference"
         }
     }
-    It 'notes the SBE section it ignores, and needs none of the OS configuration settings' {
+    It 'reads hardware.sbe in the last stage, so it is no longer noted as ignored, and needs none of the OS configuration settings' {
         $file = New-TestInfrastructureV5 -Name 'check-sbe'
         $e = Read-ZtpInfrastructure -Path $file -ToolkitModulePath none
-        @(Get-ZtpEnvironmentNote -Environment $e) | Should -Be @('hardware.sbe ignored: SBE belongs to OS configuration.')
+        @(Get-ZtpEnvironmentNote -Environment $e) | Should -BeNullOrEmpty
+        $e._source.infrastructure.hardware.Contains('sbe') | Should -BeTrue -Because 'the last stage reads hardware.sbe from the parsed file'
         $info = $null
         Assert-ZtpEnvironment -Environment $e -InformationVariable info -InformationAction SilentlyContinue
-        @($info | ForEach-Object { [string]$_.MessageData }) | Should -Contain 'Note: hardware.sbe ignored: SBE belongs to OS configuration.'
+        @($info | ForEach-Object { [string]$_.MessageData }) | Should -Not -Contain 'Note: hardware.sbe ignored: SBE belongs to OS configuration.'
         # Without the SBE, the deployment admin, NTP, the cluster and the hardware model the file is just as valid for ZTP.
         $bare = New-TestInfrastructureV5 -Name 'check-bare' -Edit { param($d) $d.hardware.Remove('sbe'); $d.hardware.Remove('model'); $d.Remove('identity'); $d.Remove('cluster'); $d.networking.Remove('ntp_servers') }
         $b = Read-ZtpInfrastructure -Path $bare -ToolkitModulePath none
@@ -852,7 +853,7 @@ Export-ModuleMember -Function Test-AzlInfrastructure
         $infra = New-TestInfrastructureV5 -Name 'v5-invoke' -Edit { param($d) $d.hardware['bios'] = [ordered]@{ EmbNic1Nic2 = 'Enabled' } }
         $text = Get-StepText (& (Join-Path $bin 'Invoke-ZtpEnvironment.ps1') -InfrastructureFile $infra *>&1)
         $text | Should -BeLike '*Site network: Automatic.*'
-        $text | Should -BeLike '*Note: hardware.sbe ignored: SBE belongs to OS configuration.*'
+        $text | Should -Not -BeLike '*hardware.sbe ignored*'
         $nodes = Get-Content -LiteralPath (Join-Path $root 'config/simplified-provisioning/nodes.json') -Raw | ConvertFrom-Json
         "$($nodes.nodes[1].name) $($nodes.nodes[1].service_tag) $($nodes.nodes[1].bmc_address) $($nodes.nodes[1].management_ip) $($nodes.nodes[1].bios.EmbNic1Nic2)" | Should -Be 'node-02 IICSN0002 198.51.100.12 192.0.2.12 Enabled'
         # For the handoff: the management port's MAC and mode, and every port of the file. The fixture's management port has
@@ -900,7 +901,7 @@ Export-ModuleMember -Function Test-AzlInfrastructure
         (Get-ZtpSiteNetwork -Environment $e).IpAssignmentType | Should -Be 'Manual'
         $boot = Get-ZtpEnvironmentBios -Environment $e -Node $e.cluster_nodes[1] -Kind boot
         "$($boot.Slot2) $($boot.EmbNic1Nic2) $($boot.Slot3)" | Should -Be 'Disabled Enabled Disabled'
-        @(Get-ZtpEnvironmentNote -Environment $e) | Should -Be @('hardware.sbe ignored: SBE belongs to OS configuration.')
+        @(Get-ZtpEnvironmentNote -Environment $e) | Should -BeNullOrEmpty
         # Without hardware.sbe the file is just as valid.
         $nosbe = New-TestInfrastructureV5 -Name 'v5-53-nosbe' -Edit { param($d) $d.hardware.Remove('sbe') }
         & $script:assertText $nosbe | Should -Be ''
@@ -1611,13 +1612,54 @@ Describe 'Outbound path and proxy (scenario.outbound_path, networking.outbound.p
         @($r.Nodes[0].web_proxy.bypass_list) | Should -Be @('192.0.2.*')
     }
 
-    It 'refuses the Arc gateway paths, naming scenario.outbound_path' -ForEach 'arc_gateway', 'proxy_arc_gateway', 'private_path' {
-        $refused = $_
-        $message = Get-OutboundProblem -Name "out-refuse-$refused" -Edit { param($d) $d.scenario['outbound_path'] = $refused }.GetNewClosure()
-        $message | Should -BeLike "*scenario.outbound_path is '$refused'; Azure Arc gateway isn't supported with simplified machine provisioning*ZTP provisions with direct or proxy*"
-        $message | Should -Not -BeLike '*network_intents.outbound*' -Because 'messages use the schema 5 paths the operator wrote'
+    It 'accepts the Arc gateway paths and carries the gateway through as a variable, never a literal' {
+        $e = Read-ZtpInfrastructure -Path (New-TestInfrastructureV5 -Name 'out-gw-map' -Edit { param($d) $d.scenario['outbound_path'] = 'arc_gateway'; $d.networking['outbound'] = [ordered]@{ arc_gateway = [ordered]@{ name = 'gw-iic-01'; resource_group = 'rg-iic-gw-01' } } })
+        @(Test-ZtpEnvironment -Environment $e) | Should -BeNullOrEmpty
+        $o = Get-ZtpOutbound -Environment $e
+        "$($o.Path) $($o.ConnectivityType) '$($o.ProxyUrl)' $($o.ArcGatewayName) $($o.ArcGatewayResourceGroup)" | Should -Be "arc_gateway Public '' gw-iic-01 rg-iic-gw-01"
+        Get-ZtpArcGatewayResourceId -Environment $e -SubscriptionId '00000000-0000-0000-0000-000000000000' -DefaultResourceGroup 'rg-iic-azl-01' | Should -Be '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-iic-gw-01/providers/Microsoft.HybridCompute/gateways/gw-iic-01'
+        $noGroup = Read-ZtpInfrastructure -Path (New-TestInfrastructureV5 -Name 'out-gw-nogroup' -Edit { param($d) $d.scenario['outbound_path'] = 'arc_gateway'; $d.networking['outbound'] = [ordered]@{ arc_gateway = [ordered]@{ name = 'gw-iic-01' } } })
+        Get-ZtpArcGatewayResourceId -Environment $noGroup -SubscriptionId '00000000-0000-0000-0000-000000000001' -DefaultResourceGroup 'rg-iic-azl-01' | Should -Be '/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-iic-azl-01/providers/Microsoft.HybridCompute/gateways/gw-iic-01'
+        $direct = Read-ZtpInfrastructure -Path (New-TestInfrastructureV5 -Name 'out-gw-direct')
+        Get-ZtpArcGatewayResourceId -Environment $direct -SubscriptionId '00000000-0000-0000-0000-000000000000' -DefaultResourceGroup 'rg-iic-azl-01' | Should -Be ''
     }
 
+    It 'proxy_arc_gateway is a Proxy site with the proxy and the gateway; private_path uses the Azure Firewall explicit proxy' {
+        $e = Read-ZtpInfrastructure -Path (New-TestInfrastructureV5 -Name 'out-gw-proxy' -Edit { param($d) & $script:proxyEdit $d; $d.scenario['outbound_path'] = 'proxy_arc_gateway'; $d.networking.outbound['arc_gateway'] = [ordered]@{ name = 'gw-iic-01' } })
+        @(Test-ZtpEnvironment -Environment $e) | Should -BeNullOrEmpty
+        $o = Get-ZtpOutbound -Environment $e
+        "$($o.Path) $($o.ConnectivityType) $($o.ProxyUrl) $($o.ArcGatewayName)" | Should -Be 'proxy_arc_gateway Proxy http://proxy.improbability.cloud:3128 gw-iic-01'
+        $p = Read-ZtpInfrastructure -Path (New-TestInfrastructureV5 -Name 'out-private' -Edit { param($d) $d.scenario['outbound_path'] = 'private_path'; $d.networking['outbound'] = [ordered]@{ private_path = [ordered]@{ firewall_private_ip = '192.0.2.200'; firewall_port = 8080; proxy_bypass = @('localhost', '192.0.2.*') }; arc_gateway = [ordered]@{ name = 'gw-iic-01' } } })
+        @(Test-ZtpEnvironment -Environment $p) | Should -BeNullOrEmpty
+        $po = Get-ZtpOutbound -Environment $p
+        "$($po.Path) $($po.ConnectivityType) $($po.ProxyUrl) $(@($po.ProxyBypass) -join ',') $($po.ArcGatewayName)" | Should -Be 'private_path Proxy http://192.0.2.200:8080 localhost,192.0.2.* gw-iic-01'
+    }
+
+    It 'writes the Arc gateway resource ID into the Bicep parameters from the variables of the file, and an empty one without a gateway' {
+        $r = Invoke-Outbound -Name 'gw-bicep' -Edit { param($d) $d.scenario['outbound_path'] = 'arc_gateway'; $d.networking['outbound'] = [ordered]@{ arc_gateway = [ordered]@{ name = 'gw-iic-01'; resource_group = 'rg-iic-gw-01' } } }
+        $r.Bicep.arc_gateway_resource_id.value | Should -Match '^/subscriptions/[0-9a-f-]{36}/resourceGroups/rg-iic-gw-01/providers/Microsoft\.HybridCompute/gateways/gw-iic-01$'
+        $r.Bicep.connectivity_type.value | Should -Be 'Public'
+        (Invoke-Outbound -Name 'gw-bicep-none').Bicep.arc_gateway_resource_id.value | Should -Be ''
+    }
+
+    It 'names what an Arc gateway path still needs, in schema 5 paths' {
+        $cases = @(
+            @{ Name = 'gw-noname'; Edit = { param($d) $d.scenario['outbound_path'] = 'arc_gateway' }; Expect = '*networking.outbound.arc_gateway.name is required when scenario.outbound_path is arc_gateway*' }
+            @{ Name = 'gw-badname'; Edit = { param($d) $d.scenario['outbound_path'] = 'arc_gateway'; $d.networking['outbound'] = [ordered]@{ arc_gateway = [ordered]@{ name = 'bad name!' } } }; Expect = "*networking.outbound.arc_gateway.name 'bad name!' isn't an Azure resource name*" }
+            @{ Name = 'gw-proxy'; Edit = { param($d) $d.scenario['outbound_path'] = 'proxy_arc_gateway'; $d.networking['outbound'] = [ordered]@{ arc_gateway = [ordered]@{ name = 'gw-iic-01' } } }; Expect = '*networking.outbound.proxy.url is required when scenario.outbound_path is proxy_arc_gateway*' }
+            @{ Name = 'private-ip'; Edit = { param($d) $d.scenario['outbound_path'] = 'private_path' }; Expect = '*networking.outbound.private_path.firewall_private_ip is required when scenario.outbound_path is private_path*' }
+        )
+        foreach ($c in $cases) {
+            $message = Get-OutboundProblem -Name "out-$($c.Name)" -Edit $c.Edit
+            $message | Should -BeLike $c.Expect -Because $c.Name
+            $message | Should -Not -BeLike '*network_intents.outbound*' -Because 'messages use the schema 5 paths the operator wrote'
+        }
+    }
+
+    It 'no longer says the Arc gateway is not supported with simplified machine provisioning' {
+        $text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'scripts/simplified-provisioning/ZtpEnvironment.Common.ps1') -Raw
+        $text | Should -Not -Match "Azure Arc gateway isn't supported with simplified machine provisioning"
+    }
     It 'names each proxy problem in schema 5 paths' {
         $cases = @(
             @{ Name = 'no-url'; Edit = { param($d) & $script:proxyEdit $d; $d.networking.outbound.proxy.Remove('url') }; Expect = '*networking.outbound.proxy.url is required when scenario.outbound_path is proxy*' }
@@ -1628,7 +1670,7 @@ Describe 'Outbound path and proxy (scenario.outbound_path, networking.outbound.p
             @{ Name = 'local-token'; Edit = { param($d) & $script:proxyEdit $d; $d.networking.outbound.proxy['bypass'] = @('<local>') }; Expect = '*has <local>; use localhost*' }
             @{ Name = 'cidr'; Edit = { param($d) & $script:proxyEdit $d; $d.networking.outbound.proxy['bypass'] = @('192.0.2.0/24') }; Expect = "*has '192.0.2.0/24'; CIDR isn't supported*" }
             @{ Name = 'joined'; Edit = { param($d) & $script:proxyEdit $d; $d.networking.outbound.proxy['bypass'] = @('localhost,192.0.2.*') }; Expect = '*give one name or address per list entry*' }
-            @{ Name = 'bad-path'; Edit = { param($d) $d.scenario['outbound_path'] = 'Proxy' }; Expect = "*scenario.outbound_path must be direct or proxy (case matters), not 'Proxy'*" }
+            @{ Name = 'bad-path'; Edit = { param($d) $d.scenario['outbound_path'] = 'Proxy' }; Expect = "*scenario.outbound_path must be direct, proxy, arc_gateway, proxy_arc_gateway or private_path (case matters), not 'Proxy'*" }
         )
         foreach ($c in $cases) { Get-OutboundProblem -Name "out-bad-$($c.Name)" -Edit $c.Edit | Should -BeLike $c.Expect -Because $c.Name }
     }

@@ -160,7 +160,7 @@ The management host runs the whole run. It must reach the BMCs, the provisioning
 
 ### Switch ports and the file host
 
-- **The management VLAN is untagged (native) on each node's switch port, with DHCP on it.** The maintenance environment takes its lease without a VLAN tag. Tagged-only ports leave it without an address.
+- **The management VLAN is untagged (native) on each node's switch port, with DHCP on it.** The maintenance environment takes its lease without a VLAN tag. Tagged-only ports leave it without an address. ZTP sends `vlan_id` only with a static address (the Device stage's `VlanId`, or the `site` method's Manual adapter), and sends `0` for a management port in `vlan_mode: access`; the lease before that is always untagged.
 - **The host that serves the ZTP files is on a path the site routes back to.** The BMCs open TCP 445 to it from the BMC subnet; the site's routing must carry that, and any firewall in between must allow it.
 
 ### DHCP and addresses
