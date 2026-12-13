@@ -23,6 +23,7 @@ Unless a row cites Learn, the behavior below was **proven on Dell AX-760 / iDRAC
 | Deploy fails with `ParentResourceNotFound` | [Deploy on build 2690](#deploy-fails-with-parentresourcenotfound-on-build-2690) |
 | A job that's running again still carries an error | [Stale error after a resubmit](#stale-error-after-a-resubmit) |
 | The machine keeps reinstalling the maintenance environment | [USB boot loop](#usb-boot-loop) |
+| The maintenance environment reports `TO2 Protocol failed.` on one node while its peer passes | [TO2 Protocol failed](#to2-protocol-failed) |
 
 ## 5901 at `SetupHybridComputeRP` and the automatic resubmit
 
@@ -203,6 +204,16 @@ The run doesn't read `properties.error`: the Ready stage decides on the job's st
 ## USB boot loop
 
 **Learn:** when the BIOS setting **Boot USB Devices First** is on, the machine boots from the USB device on every restart, reinstalls the maintenance environment, and loops about every 10 minutes. Boot from USB once, then from the internal disk ([Learn: USB boot loop](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#usb-boot-loop-issue-with-maintenance-environment)). The run uses a one-time boot, but turn that BIOS setting off anyway.
+
+## TO2 Protocol failed
+
+**What you see.** The Configurator status tree of one node shows `Bootstrap [Failed]` with `TO2 Protocol failed.` at `ArcConfiguration` and `ArcRegistration`, about 20 seconds after the registration started, while the other node registers. The tree and the device log lines are in [Appendix B](appendix/configurator-app-api.md#a-real-tree-a-failed-run).
+
+**What is known.** TO2 is the second half of the machine's call-home to Azure's onboarding service (FIDO Device Onboard). The device log shows the machine exchanged service-info messages until it hit a limit: `TO2MaxServiceInfoTripsException: Exceeded maximum allowed ServiceInfo exchange round trips on the device.`, reported to the server as `TO2_MaxServiceInfoTripsValidationFailure`, then `TO2 Failed, all TO2 Attempts failed with servers.` The status's recommended action is "Contact Microsoft Support." (verified live, 2026-11-07, maintenance image `10.2610.0.3063`).
+
+**What is not known.** Why one node fails far more often than its peer. The cause was not established, and the repository holds no second run to compare. No fix or retry rule is proposed here because none can be proven from this evidence; a guess would be wrong more often than not. This section is the record to build on.
+
+**What to do now.** Collect the node's support package or device log (Appendix B, Logs) and the voucher's serial. Then reset the node to a new maintenance environment and run the Boot stage for that node again (the voucher is one-time use: delete the provisioned machine first, as in [Learn](https://learn.microsoft.com/azure/azure-local/small-form-factor/small-form-factor-zero-touch-provisioning?view=azloc-2611#important-concepts)). If the same node fails again on a second run, open a Microsoft support case with the log; that is the evidence that separates a node problem from a service problem.
 
 ## Other Learn troubleshooting
 
