@@ -74,6 +74,18 @@ The account that runs ZTP (you, a service principal, or a pipeline's managed ide
 | Every vault a `keyvault://` reference names | **Key Vault Secrets User** | The run reads the BMC login and the `edgeuser` password, and checks that the provisioning admin secret exists. | `Invoke-ZtpEnvironment.ps1`, `Invoke-ZtpAzureProvisioning.ps1` (Plan) |
 | The vault that holds the provisioning admin password, and its resource group | **Owner**, or **Contributor** and **Role Based Access Control Administrator**, on that resource group | The template deploys a nested deployment into the vault's resource group (`bicep/modules/key-vault-delegation.bicep`) that assigns each edge machine a role on the vault. If the vault is in the cluster resource group, the group's roles above cover this. | `bicep/main.bicep` (`keyVaultDelegation`), `bicep/modules/key-vault-delegation.bicep` |
 
+#### One identity, three routes
+
+Every route needs the same roles, on the same scopes, as the table above. The Microsoft.DeviceOnboarding/AzureLocalZTP feature is registered per subscription, not per identity, so no route needs a role for it; registering it takes Owner or Contributor on the subscription once ([Azure](#azure)). What changes by route is how the identity signs in:
+
+| Route | Roles (scopes) | Sign in |
+| --- | --- | --- |
+| Interactive user | The table above, for your account | `Connect-AzAccount` (add `-Tenant <tenant>` for the cluster's tenant) before the script; the script uses the current context. |
+| Service principal | The table above, for the service principal | `Connect-AzAccount -ServicePrincipal` (a certificate is preferred) in the same PowerShell session, then call the script without `-UseManagedIdentity`. Needed when the host is in another tenant than the cluster. |
+| Managed identity | The table above, for the identity | `-UseManagedIdentity` uses the host's system-assigned identity (`Connect-AzAccount -Identity`). `-ManagedIdentityId <client ID or resource ID>` picks a user-assigned one when the host has several ([Learn: sign in with a managed identity](https://learn.microsoft.com/powershell/azure/authenticate-noninteractive?view=azps-17.1.0#login-with-a-managed-identity)); it implies `-UseManagedIdentity`. |
+
+A managed identity belongs to one Microsoft Entra tenant. A management host in a different tenant than the cluster cannot use its own managed identity for the cluster's tenant: use a service principal of the cluster's tenant there, or run from a host in that tenant. A managed identity also has no directory read rights by default, so set `azure.hci_resource_provider_object_id` in the infrastructure file.
+
 The template assigns these itself; you don't create them:
 
 | Principal | Role and scope | Why |

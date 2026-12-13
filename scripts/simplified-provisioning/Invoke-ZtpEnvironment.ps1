@@ -62,7 +62,12 @@
     on failure. Optional, and only when given: no validator is looked for by default. The built-in check (and the toolkit's
     validator, when the toolkit is found) always runs first.
 .PARAMETER UseManagedIdentity
-    Sign in as the managed identity attached to this host. Otherwise it uses the current Az sign-in, so a service principal signs in with Connect-AzAccount first.
+    Sign in as the system-assigned managed identity of this host (-ManagedIdentityId picks a user-assigned one). Otherwise it uses the current Az sign-in, so a service principal signs in with Connect-AzAccount first.
+.PARAMETER ManagedIdentityId
+    The client ID or the resource ID of a user-assigned managed identity attached to this host (Connect-AzAccount -Identity -AccountId).
+    Implies -UseManagedIdentity. Without it, -UseManagedIdentity uses the host's system-assigned identity. A host with several
+    managed identities needs it. A managed identity belongs to one tenant: it signs in only to the tenant of the host's
+    subscription, so a host in another tenant cannot use its identity for the cluster's tenant (use a service principal there).
 .PARAMETER Execute
     Make the changes. Without it this is a plan.
 .EXAMPLE
@@ -79,6 +84,7 @@ param(
     [string]$EvidencePath,
     [string]$ValidatorPath,
     [switch]$UseManagedIdentity,
+    [ValidatePattern('^[0-9a-fA-F-]{36}$|^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\.ManagedIdentity/userAssignedIdentities/[^/]+$')][string]$ManagedIdentityId,
     [switch]$Execute
 )
 Set-StrictMode -Version Latest
@@ -233,7 +239,10 @@ $edgeReference = [string](Get-ZtpEnvValue -Environment $env_ -Path 'ztp.maintena
 # A plan signs in nowhere and asks Azure nothing (no Az context, no directory lookup): the resource provider object ID it
 # shows is the file's, or a note that -Execute looks it up.
 if ($Execute) {
-    if ($UseManagedIdentity) {
+    if ($ManagedIdentityId) {
+        Connect-AzAccount -Identity -AccountId $ManagedIdentityId -WarningAction SilentlyContinue | Out-Null
+    }
+    elseif ($UseManagedIdentity) {
         Connect-AzAccount -Identity -WarningAction SilentlyContinue | Out-Null
     }
     Set-AzContext -Tenant $tenant -Subscription $clusterSub -Scope Process -WarningAction SilentlyContinue | Out-Null

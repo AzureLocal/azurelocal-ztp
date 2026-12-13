@@ -34,7 +34,7 @@ BeforeAll {
     $global:ztpE_calls = [System.Collections.Generic.List[string]]::new()
     $global:ztpE_runs = [System.Collections.Generic.List[object]]::new()
     $global:ztpE_secretFail = 0
-    function Connect-AzAccount { [CmdletBinding()] param([switch]$Identity) $global:ztpE_calls.Add('Connect-AzAccount') }
+    function Connect-AzAccount { [CmdletBinding()] param([switch]$Identity, $AccountId) $global:ztpE_calls.Add('Connect-AzAccount'); if ($AccountId) { $global:ztpE_calls.Add("Connect-AzAccount AccountId=$AccountId") } }
     function Set-AzContext { [CmdletBinding()] param($Tenant, $Subscription, $Scope) $global:ztpE_calls.Add("Set-AzContext $Subscription") }
     function Get-AzADServicePrincipal { [CmdletBinding()] param($ApplicationId) $global:ztpE_calls.Add('Get-AzADServicePrincipal'); [pscustomobject]@{ Id = '00000000-0000-0000-0000-000000000009' } }
     function Get-AzResourceGroup { [CmdletBinding()] param($Name) $global:ztpE_calls.Add("Get-AzResourceGroup $Name") }
@@ -619,6 +619,22 @@ param($params)
         $cfg.ShareHost | Should -Be '192.0.2.77'
         $global:ztpE_calls | Should -Contain 'Get-AzADServicePrincipal'
         $global:ztpE_calls | Should -Contain 'Set-AzContext 00000000-0000-0000-0000-000000000000'
+    }
+
+    It 'signs in as the named user-assigned managed identity (client ID or resource ID) with -Execute, and as the system-assigned one without it' {
+        $infra = New-TestInfrastructureV5 -Name 'env-mi'
+        $global:ztpE_calls.Clear()
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -UseManagedIdentity -Execute *>&1
+        $global:ztpE_calls | Should -Contain 'Connect-AzAccount'
+        ($global:ztpE_calls -join "`n") | Should -Not -BeLike '*AccountId=*'
+        $global:ztpE_calls.Clear()
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId 00000000-0000-0000-0000-0000000000aa -Execute *>&1
+        $global:ztpE_calls | Should -Contain 'Connect-AzAccount AccountId=00000000-0000-0000-0000-0000000000aa' -Because '-ManagedIdentityId implies the managed identity sign-in'
+        $global:ztpE_calls.Clear()
+        $rid = '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-example'
+        $null = & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -Node node-01 -ManagedIdentityId $rid -Execute *>&1
+        $global:ztpE_calls | Should -Contain "Connect-AzAccount AccountId=$rid"
+        { & $script:envScript -InfrastructureFile $infra -MediaPath $script:media -ManagedIdentityId 'not an id' } | Should -Throw
     }
 
     It 'says in the plan that BMC certificate checking is off and which key turns it on, and says so when it is on' {
