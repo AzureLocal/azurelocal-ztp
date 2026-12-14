@@ -19,4 +19,6 @@ ZTP runs twelve stages, in this order. Each row gives the script behind the stag
 
 The gate after each stage, and what each stage does, are in [Design and architecture](../../concepts/architecture.md#stages-and-gates). The scripts, the stage controls, the state file and the events are in the [Orchestrator reference](../orchestrator.md). Every call a stage makes to Azure, a BMC or the maintenance environment is in [Appendix A: API reference](../../appendix/api-reference.md#which-stage-makes-which-call).
 
+Every stage script's parameters are in the [Script parameter reference](../script-parameters.md); each script also runs on its own (a plan unless it gets `-Execute`), for example to repeat one stage or to use one outside a full run.
+
 Only the Sbe stage has a page of its own so far. The other stages are described in the pages linked above.

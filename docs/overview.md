@@ -6,7 +6,7 @@
 
 ## What this repo does
 
-Microsoft's [simplified machine provisioning (preview)](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning) has an operator write a USB stick, plug it into each machine, collect each voucher, and claim the machines in the portal. This repo automates the whole flow from a management host or a pipeline:
+Microsoft's [simplified machine provisioning (preview)](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611) has an operator write a USB stick, plug it into each machine, collect each voucher, and claim the machines in the portal. This repo automates the whole flow from a management host or a pipeline:
 
 1. Downloads and checks the maintenance ISO, and builds one virtual USB image per node.
 2. Sets the BIOS values the file names, and boots each node from its image over the BMC (Redfish virtual media). No one needs to be in the rack.
@@ -51,6 +51,7 @@ You supply one thing: an infrastructure file, started from one of the toolkit's 
 | Read the handoff file's fields | [Handoff schema](reference/handoff.md) |
 | Fix a failed or slow run | [Troubleshooting and known issues](./troubleshooting/index.md) |
 | Drive the orchestrator directly, or read the event format | [Orchestrator reference](./reference/orchestrator.md) |
+| Look up one script's parameters, or run one stage on its own | [Script parameter reference](./reference/script-parameters.md) |
 | Know how the maintenance ISO is found and checked | [Bootstrap media](./concepts/bootstrap-media.md) |
 | Know how the virtual USB boot and voucher read-back work | [Redfish virtual USB and voucher read-back](./concepts/virtual-usb-and-vouchers.md) |
 | Know what the Azure template creates | [Azure provisioning from vouchers](./concepts/azure-provisioning.md) |

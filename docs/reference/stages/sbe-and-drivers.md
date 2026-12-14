@@ -90,7 +90,7 @@ This was read from the toolkit as it stood when this page was written; check the
 
 ### Why the drivers matter
 
-Microsoft Learn says "Inbox drivers are not supported for use with Azure Local", and that an adapter uses an inbox driver when its `DriverProvider` is Microsoft ([Host network requirements, driver requirements](https://learn.microsoft.com/azure/azure-local/concepts/host-network-requirements#driver-requirements)). Learn also says to copy the SBE to each machine, only if the hardware partner provides one, and to place its content at `C:\SBE` so that deployment detects it ([Install the operating system, install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os#install-drivers-and-firmware)).
+Microsoft Learn says "Inbox drivers are not supported for use with Azure Local", and that an adapter uses an inbox driver when its `DriverProvider` is Microsoft ([Host network requirements, driver requirements](https://learn.microsoft.com/azure/azure-local/concepts/host-network-requirements?view=azloc-2611#driver-requirements)). Learn also says to copy the SBE to each machine, only if the hardware partner provides one, and to place its content at `C:\SBE` so that deployment detects it ([Install the operating system, install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os?view=azloc-2611#install-drivers-and-firmware)).
 
 Check a node yourself after the stage:
 

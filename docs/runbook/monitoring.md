@@ -64,7 +64,7 @@ A node has **failed** when any of these is true:
 
 The run doesn't read the job's `properties.error`. That matters after a resubmit; see [Reading what you see](#reading-what-you-see).
 
-**The single resubmit.** `Invoke-ZtpEnvironment.ps1` passes `-RetryProvisionOs`, and `-MaxRetryCount` is 1. When a node fails, the next poll re-PUTs `jobs/ProvisionOs` with the edge machine's `provisioningDetails.osProfile` and `userDetails` and target `HCI`, the body of [Learn's retry procedure](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#reattempt-a-failed-os-provisioning). For 10 minutes after the resubmit, a failure that still carries the old job's `startTimeUtc` isn't counted, so the service has time to restart the job. A second failure ends the stage. A new run (`-From Ready`) resubmits once more.
+**The single resubmit.** `Invoke-ZtpEnvironment.ps1` passes `-RetryProvisionOs`, and `-MaxRetryCount` is 1. When a node fails, the next poll re-PUTs `jobs/ProvisionOs` with the edge machine's `provisioningDetails.osProfile` and `userDetails` and target `HCI`, the body of [Learn's retry procedure](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning?view=azloc-2611#reattempt-a-failed-os-provisioning). For 10 minutes after the resubmit, a failure that still carries the old job's `startTimeUtc` isn't counted, so the service has time to restart the job. A second failure ends the stage. A new run (`-From Ready`) resubmits once more.
 
 **The console.** Each change of the lifecycle, of a lifecycle stage or sub-stage, and of a job step is printed once, with its start and end time. A step that hasn't started is printed only once it moves. The sub-stages seen on live runs are `ProvisionMachine`: `RegisterMachine`, `ArcEnableMaintenanceEnvironment`, `InstallExtensions`; and `InstallOs`: `Initialize`, `DownloadOs`, `PrepareOs`, `RebootOs`, `InstallExtensions`, `Finalize`. The lifecycle seen on live runs is `Creating`, `AwaitingConnection`, `Provisioning`, `ReadyForOs`, `InstallingOs`, `Provisioned`.
 
@@ -386,7 +386,7 @@ Times of `0001-01-01T00:00:00Z` mean "not set". The job's `properties.error` (co
 
 ## The portal view
 
-In the Azure portal, go to **Azure Arc** > **Operations** > **Provisioning (preview)** and select the **Provisioned machines** tab. Select a machine's status to see its progress details, and wait for **Ready to cluster** ([Learn: verify Azure Arc connectivity](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#step-5-verify-azure-arc-connectivity)). The portal shows the edge machines only after the claim, so it covers the Azure and Ready stages.
+In the Azure portal, go to **Azure Arc** > **Operations** > **Provisioning (preview)** and select the **Provisioned machines** tab. Select a machine's status to see its progress details, and wait for **Ready to cluster** ([Learn: verify Azure Arc connectivity](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611#step-5-verify-azure-arc-connectivity)). The portal shows the edge machines only after the claim, so it covers the Azure and Ready stages.
 
 ## Reading what you see
 
@@ -395,7 +395,7 @@ In the Azure portal, go to **Azure Arc** > **Operations** > **Provisioning (prev
 | Stage | Normal |
 | --- | --- |
 | Boot | Each node: attach proven, override `Once/Floppy`, reset, then 10 minutes without `OSE1002`. All nodes at once. |
-| Bootstrap | A fast node can already have written its voucher during the Boot stage's BMC watch: `NotStarted`, then `VoucherWritten` and `ReadyForPortal` at the first poll. Otherwise events per node: `NotStarted`, `Mounted`, then often `Booting` and `MaintenanceEnvironmentRunning` (weak signals, which may be skipped), then `VoucherWritten` and `ReadyForPortal`. Learn says the maintenance environment setup usually takes up to 30 minutes, with two reboots ([prepare machines](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#step-2-prepare-machines)). A 20-minute stall warning in `Mounted` or `Booting` alone isn't a problem: the voucher decides. |
+| Bootstrap | A fast node can already have written its voucher during the Boot stage's BMC watch: `NotStarted`, then `VoucherWritten` and `ReadyForPortal` at the first poll. Otherwise events per node: `NotStarted`, `Mounted`, then often `Booting` and `MaintenanceEnvironmentRunning` (weak signals, which may be skipped), then `VoucherWritten` and `ReadyForPortal`. Learn says the maintenance environment setup usually takes up to 30 minutes, with two reboots ([prepare machines](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611#step-2-prepare-machines)). A 20-minute stall warning in `Mounted` or `Booting` alone isn't a problem: the voucher decides. |
 | Vouchers | Usually done at the first poll: the voucher is already in the image. |
 | Device | Without `maintenance_address`: `MaintenanceEnvironmentFound` first. Then `DeviceConfigurationSubmitted`, `DeviceConfigurationStatus` and `DeviceAddressSet` per static node. |
 | Azure | What-if, then "deployment accepted". The edge machines appear in Azure and in Sonar. |

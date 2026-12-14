@@ -41,6 +41,14 @@ Configurator App voucher folder (fallback; replaces the BMC and image signals).
 Subscription for the Azure prerequisite check.
 .PARAMETER Location
 Provisioning region for the catalog check (preview: eastus).
+.PARAMETER RfsWriteAttribute
+Set when the images were attached with Mount-ZtpVirtualUsb.ps1 -RfsWriteAttribute (iDRAC 7.30). With it, a write-protected reading of the attached image is tolerated; without it, that reading rejects the node as MediaRejected.
+.PARAMETER SkipCertificateCheck
+Accept the BMCs' self-signed certificates.
+.PARAMETER PollSeconds
+First poll interval in seconds (default 15); backs off by 1.5 times while nothing changes.
+.PARAMETER MaxPollSeconds
+Longest poll interval in seconds (default 120). Must not be below -PollSeconds.
 .PARAMETER SkipAzureCheck
 Do not check Azure; a valid voucher alone reaches ReadyForPortal (the event says so).
 .PARAMETER ImageBuiltAt

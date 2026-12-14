@@ -2,7 +2,7 @@
 
 > How to drive `Invoke-ZtpProvisioning.ps1` directly, without the infrastructure file: its settings file, stage controls, the state file, the bootstrap watch, the event format and the handoff format.
 
-Most operators don't need this page. `Invoke-ZtpEnvironment.ps1` writes the orchestrator's inputs from the infrastructure file and runs it. See the [Operator guide](../runbook/operator-guide.md) and [Design and architecture](../concepts/architecture.md). Use the orchestrator directly when you need a setting the entry point fixes, or want to run one stage.
+Every parameter of every stage script, with its type and default, is in the [Script parameter reference](script-parameters.md). Most operators don't need this page. `Invoke-ZtpEnvironment.ps1` writes the orchestrator's inputs from the infrastructure file and runs it. See the [Operator guide](../runbook/operator-guide.md) and [Design and architecture](../concepts/architecture.md). Use the orchestrator directly when you need a setting the entry point fixes, or want to run one stage.
 
 The orchestrator covers every ZTP stage, Resolve to Handoff. ZTP ends at the Handoff: each machine is Provisioned in Azure, Arc-connected, with its management address on the management port (found by MAC). OS configuration comes next; see [Where ZTP ends](../concepts/architecture.md#where-ztp-ends).
 

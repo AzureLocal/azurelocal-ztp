@@ -34,7 +34,7 @@ Unless a row cites Learn, the behavior below was **proven on Dell AX-760 / iDRAC
 
 **What the run does.** The Ready stage re-PUTs `jobs/ProvisionOs` once per node, with the edge machine's existing OS profile and user details and target `HCI`. That's the body of Learn's retry script. The resubmit passed the step in about 2 minutes every time.
 
-**Learn's recovery.** "Simplified machine provisioning currently doesn't support automatic retries from the service in case the OS installation fails." To retry, resubmit the `ProvisionOs` job; it can take up to 30 minutes ([Learn: reattempt a failed OS provisioning](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#reattempt-a-failed-os-provisioning)).
+**Learn's recovery.** "Simplified machine provisioning currently doesn't support automatic retries from the service in case the OS installation fails." To retry, resubmit the `ProvisionOs` job; it can take up to 30 minutes ([Learn: reattempt a failed OS provisioning](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning?view=azloc-2611#reattempt-a-failed-os-provisioning)).
 
 **If the second attempt also fails.** Fix the cause the job names, then run the same command with `-From Ready`. That's a new run, so it resubmits once more. To resubmit one node by hand:
 
@@ -55,7 +55,7 @@ Unless a row cites Learn, the behavior below was **proven on Dell AX-760 / iDRAC
 
 **Cause.** Likely the device's retry gap. Not confirmed.
 
-**What to do.** Wait. The Ready stage allows 180 minutes. If it times out, run the same command with `-From Ready`. If a node never registers, check its outbound access to Azure ([Learn: firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements)). You can also collect logs. In the maintenance environment they're under `/var/log/bootstrap`, `/var/log/provisioningextension` and `/var/log/bootstraprestservice`; after the OS install, under `C:\Windows\System32\Bootstrap\Logs` ([Learn: collect logs](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#collect-logs-from-your-azure-subscription)).
+**What to do.** Wait. The Ready stage allows 180 minutes. If it times out, run the same command with `-From Ready`. If a node never registers, check its outbound access to Azure ([Learn: firewall requirements](https://learn.microsoft.com/azure/azure-local/concepts/firewall-requirements?view=azloc-2611)). You can also collect logs. In the maintenance environment they're under `/var/log/bootstrap`, `/var/log/provisioningextension` and `/var/log/bootstraprestservice`; after the OS install, under `C:\Windows\System32\Bootstrap\Logs` ([Learn: collect logs](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning?view=azloc-2611#collect-logs-from-your-azure-subscription)).
 
 ## iDRAC quirks
 
@@ -166,7 +166,7 @@ In Modes B and C an unverified static node is the normal result, not a failure: 
 
 **What you see.** The provisioned machine (`edgeMachines`) has the host name, and sits in the Arc site. The Arc for Servers machine, though, is named by the service `<device-id>-1`. The `arcMachineResourceId` set at claim time is replaced. The Arc machines are in the site configuration's managed resource group, not in your resource group.
 
-Learn's portal steps say to "Provide the machine name as the Azure Arc resource name" ([Learn: provision machines](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#step-3-provision-machines-from-azure)). On these runs the service named the Arc machine by device ID anyway.
+Learn's portal steps say to "Provide the machine name as the Azure Arc resource name" ([Learn: provision machines](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611#step-3-provision-machines-from-azure)). On these runs the service named the Arc machine by device ID anyway.
 
 **What to do.** Use each node's `arcMachineResourceId` from the handoff for the cluster deployment, never the host name. The handoff reads it from the edge machine after Ready. See [What to hand to the cluster deployment](../runbook/operator-guide.md#what-to-hand-to-the-cluster-deployment).
 
@@ -180,7 +180,7 @@ Learn's portal steps say to "Provide the machine name as the Azure Arc resource 
 
 **What you see.** After ZTP, a node has Microsoft inbox network drivers, DHCP and a default gateway on more than one port, and, until ZTP's last stage has run (or when `hardware.sbe.delivery` is `skip`), an empty `C:\SBE`. The ports are named `Port0` to `Port6`.
 
-**Why it matters.** Learn: "Inbox drivers are not supported for use with Azure Local" ([host network requirements](https://learn.microsoft.com/azure/azure-local/concepts/host-network-requirements#driver-requirements)). Cloud deployment validation fails if it finds more than one physical adapter with a default gateway ([decision 8](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations#decision-8-determine-management-ips-and-infrastructure-network)). Learn says to install the OEM's drivers and put the SBE in `C:\SBE` before deployment ([install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os#install-drivers-and-firmware)). Dell says its SBE can't install drivers or firmware during deployment, so they're installed before it.
+**Why it matters.** Learn: "Inbox drivers are not supported for use with Azure Local" ([host network requirements](https://learn.microsoft.com/azure/azure-local/concepts/host-network-requirements?view=azloc-2611#driver-requirements)). Cloud deployment validation fails if it finds more than one physical adapter with a default gateway ([decision 8](https://learn.microsoft.com/azure/azure-local/plan/cloud-deployment-network-considerations?view=azloc-2611#decision-8-determine-management-ips-and-infrastructure-network)). Learn says to install the OEM's drivers and put the SBE in `C:\SBE` before deployment ([install drivers and firmware](https://learn.microsoft.com/azure/azure-local/deploy/deployment-install-os?view=azloc-2611#install-drivers-and-firmware)). Dell says its SBE can't install drivers or firmware during deployment, so they're installed before it.
 
 **What to do.** This is expected: ZTP's early stages end at the Handoff; the SBE package and network drivers come from the last stage (through the toolkit), and the OS configuration `Sbe` step checks the node and copies the package only if it is missing. ZTP doesn't turn DHCP off on the other NICs, set DNS and time, or create the deployment admin. Do those in OS configuration, before Validate: [Phase 03 OS Configuration](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/). The tasks that cover the network are [Task 04 Disable DHCP on all adapters](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-04-disable-dhcp-on-management-adapter), [Task 05 DNS](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-05-configure-dns-servers), [Task 07 NTP](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-07-configure-time-synchronization-ntp), [Task 09 Disable unused adapters](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-09-disable-unused-network-adapters), the [Task 15 combined script](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-15-complete-combined-script-all-steps) and [Task 16 Verification](https://azurelocal.cloud/docs/implementation/04-cluster-deployment/phase-03-os-configuration/task-16-phase03-verification). Find the NICs by MAC: the port names don't match the hardware.
 
@@ -221,7 +221,7 @@ The run doesn't read `properties.error`: the Ready stage decides on the job's st
 
 ## USB boot loop
 
-**Learn:** when the BIOS setting **Boot USB Devices First** is on, the machine boots from the USB device on every restart, reinstalls the maintenance environment, and loops about every 10 minutes. Boot from USB once, then from the internal disk ([Learn: USB boot loop](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning#usb-boot-loop-issue-with-maintenance-environment)). The run uses a one-time boot, but turn that BIOS setting off anyway.
+**Learn:** when the BIOS setting **Boot USB Devices First** is on, the machine boots from the USB device on every restart, reinstalls the maintenance environment, and loops about every 10 minutes. Boot from USB once, then from the internal disk ([Learn: USB boot loop](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning?view=azloc-2611#usb-boot-loop-issue-with-maintenance-environment)). The run uses a one-time boot, but turn that BIOS setting off anyway.
 
 ## TO2 Protocol failed
 
@@ -237,4 +237,4 @@ The run doesn't read `properties.error`: the Ready stage decides on the job's st
 
 ## Other Learn troubleshooting
 
-Learn's troubleshooting article also covers an empty OS image list (register `Microsoft.AzureStackHCI`), ARM template validation failing on `hciRPServiceprincipalID` (first use in the subscription), and an internal server error caused by Azure Policy (region, naming or required tags). See [Learn: troubleshoot simplified machine provisioning](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning).
+Learn's troubleshooting article also covers an empty OS image list (register `Microsoft.AzureStackHCI`), ARM template validation failing on `hciRPServiceprincipalID` (first use in the subscription), and an internal server error caused by Azure Policy (region, naming or required tags). See [Learn: troubleshoot simplified machine provisioning](https://learn.microsoft.com/azure/azure-local/deploy/troubleshoot-simplified-machine-provisioning?view=azloc-2611).

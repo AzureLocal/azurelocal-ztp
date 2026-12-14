@@ -16,6 +16,8 @@ https://github.com/AzureLocal/azurelocal-sonar, docs at https://azurelocal.cloud
 exist, their ProvisionOs jobs and lifecycle stages read from Azure (read-only; sign in with Connect-AzAccount first). Sonar
 only reads; this script changes nothing but the generated config file, and only with -Execute.
 A Sonar without the ztpEvents option ignores the key and still shows the edge machines; the events stay in the file.
+.PARAMETER IdentityModel
+The identity model written into the generated Sonar config (identityModel): ActiveDirectory (default) or LocalIdentity. Only used with -MonitorWith Sonar.
 .PARAMETER MonitorWith
 None (default): print how to follow the event file, and the Sonar command when -SonarPath is given. Sonar: build the config and, with -Execute, start Sonar
 (needs -SonarPath, -SubscriptionId, -ResourceGroupName and -NodesFile).

@@ -1,6 +1,6 @@
 # azurelocal-ztp
 
-> Zero-touch provisioning for Azure Local. Automates Microsoft's [simplified machine provisioning (preview)](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning) end to end, from bare machines to provisioned, Arc-connected nodes, with no USB stick and no one in the rack.
+> Zero-touch provisioning for Azure Local. Automates Microsoft's [simplified machine provisioning (preview)](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611) end to end, from bare machines to provisioned, Arc-connected nodes, with no USB stick and no one in the rack.
 
 ## What it does
 
@@ -69,13 +69,13 @@ ZTP does not carry SBE code: its last stage calls the toolkit's, and the toolkit
 | --- | --- |
 | Microsoft feature | Preview. Provisioning resources in **East US** only. Arc gateway is supported by ZTP. |
 | End-to-end flow | **Proven on Dell AX-760 / iDRAC 7.30**: two nodes, Azure Local build `12.2690.1003.15`, maintenance image `10.2610.0.3063` (the live runs were on the 2610 train). **Not yet run on 2611** (12.2611.1004.9, OS 26100.33822): the 2611 statements in these docs come from Microsoft Learn, not from a run. |
-| Microsoft support | AX-760 isn't on Learn's [validated hardware list](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning#hardware-prerequisites) for this flow (Dell AX-650 and AX-750, Lenovo ThinkAgile MX650 V3 and V4, HPE ProLiant DL360 Gen11). It works, but Microsoft doesn't support it. |
+| Microsoft support | AX-760 isn't on Learn's [validated hardware list](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611#hardware-prerequisites) for this flow (Dell AX-650 and AX-750, Lenovo ThinkAgile MX650 V3 and V4, HPE ProLiant DL360 Gen11). It works, but Microsoft doesn't support it. |
 | Other OEMs | BMC handling is proven on Dell iDRAC only. |
 | Scope | Ends at the handoff: provisioned, Arc-connected nodes with the management address on the management NIC. OS configuration, Active Directory preparation, Validate and Deploy are separate. |
 
 ## Prerequisites at a glance
 
-The full list, with who checks what, is on the [Prerequisites](docs/prerequisites/index.md) page. It follows [Microsoft Learn, simplified machine provisioning (preview), train 2611](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning).
+The full list, with who checks what, is on the [Prerequisites](docs/prerequisites/index.md) page. It follows [Microsoft Learn, simplified machine provisioning (preview), train 2611](https://learn.microsoft.com/azure/azure-local/deploy/simplified-machine-provisioning?view=azloc-2611).
 
 | Need | Detail |
 | --- | --- |
@@ -176,7 +176,8 @@ OEM drivers, the SBE check-and-copy and the deployment admin are part of [Phase 
 | [Infrastructure file reference](docs/reference/environment-file.md) | Every key of the infrastructure file ZTP reads, and how secrets are read |
 | [Running from a pipeline](docs/runbook/pipelines.md) | Self-hosted runner, identity, secrets, approval; examples for Azure DevOps, GitHub Actions and GitLab CI |
 | [Troubleshooting and known issues](docs/troubleshooting/index.md) | 5901 and the resubmit, registration delay, iDRAC quirks, Arc names, node state after install |
-| [Orchestrator reference](docs/reference/orchestrator.md) | Driving `Invoke-ZtpProvisioning.ps1` directly; events and handoff format |
+| [Orchestrator reference](docs/reference/orchestrator.md) | Driving Invoke-ZtpProvisioning.ps1 directly; events and handoff format |
+| [Script parameter reference](docs/reference/script-parameters.md) | Every stage script's parameters, types and defaults; running one stage on its own |
 | [Bootstrap media](docs/concepts/bootstrap-media.md) | How the maintenance ISO is found and checked, and how the SBE side-load is wired to the toolkit |
 | [Redfish virtual USB and vouchers](docs/concepts/virtual-usb-and-vouchers.md) | The virtual USB boot and voucher read-back, script by script |
 | [Azure provisioning from vouchers](docs/concepts/azure-provisioning.md) | The Bicep template, the claim and the wait for ready |

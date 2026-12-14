@@ -27,6 +27,8 @@ SMB share for the per-node images.
 Share and insert the images read-only (boots, but the maintenance environment cannot write the voucher back).
 .PARAMETER RfsWriteAttribute
 Passed to Mount-ZtpVirtualUsb.ps1: also set the iDRAC RFS.<n>.WriteProtected attributes to Read Write.
+.PARAMETER AccountName
+The local account the BMCs sign in to the share with (default: Publish-MaintenanceIso.ps1's svc-ztp-media). Passed on to Publish-MaintenanceIso.ps1.
 .PARAMETER ShareHost
 Address of this host as the BMCs reach it (for example 192.0.2.10).
 .PARAMETER AllowedSourceAddress

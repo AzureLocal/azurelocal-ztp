@@ -81,6 +81,7 @@ export default defineConfig({
           { text: 'Stage reference', link: '/reference/stages/' },
           { text: 'SBE and network drivers (Sbe)', link: '/reference/stages/sbe-and-drivers' },
           { text: 'Orchestrator reference', link: '/reference/orchestrator' },
+          { text: 'Script parameter reference', link: '/reference/script-parameters' },
           { text: 'Handoff schema', link: '/reference/handoff' },
           { text: 'Master infrastructure.yml (schema 5)', link: '/reference/infrastructure-schema-5' },
           { text: 'Infrastructure file reference', link: '/reference/environment-file' },
