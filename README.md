@@ -110,8 +110,8 @@ Copy-Item <azurelocal-toolkit>\config\variables\examples\infrastructure.ztp.exam
 #    azure.hci_resource_provider_object_id to see them in the plan).
 ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 -InfrastructureFile D:\ztp\infrastructure.yml
 
-# 3. Execute: REINSTALLS the nodes; rerun the same command to resume. Sign in to Azure first (-UseManagedIdentity signs in
-#    with the managed identity instead).
+# 3. Execute: REINSTALLS the nodes; rerun the same command to resume. Sign in to Azure first (a service principal signs in
+#    with Connect-AzAccount -ServicePrincipal in the same session, federated credential first).
 Connect-AzAccount -Tenant <tenant-id>
 ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 -InfrastructureFile D:\ztp\infrastructure.yml -Execute
 ```

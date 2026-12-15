@@ -64,7 +64,7 @@ The Azure CLI equivalent of the feature registration is `az feature register --s
 
 The full cross-tool matrix is in the toolkit's [access-and-connectivity page](https://github.com/AzureLocal/azurelocal-toolkit/blob/main/docs/access-and-connectivity.md).
 
-The account that runs ZTP (you, a service principal, or a pipeline's managed identity) needs these. ZTP doesn't check roles up front: a missing role fails the ARM template validation or the call that needs it, with Azure's message.
+The account that runs ZTP (you, a service principal, or a pipeline's federated service principal) needs these. ZTP doesn't check roles up front: a missing role fails the ARM template validation or the call that needs it, with Azure's message.
 
 | Scope | Role | Why | Source |
 | --- | --- | --- | --- |
@@ -82,10 +82,10 @@ Every route needs the same roles, on the same scopes, as the table above. The Mi
 | Route | Roles (scopes) | Sign in |
 | --- | --- | --- |
 | Interactive user | The table above, for your account | `Connect-AzAccount` (add `-Tenant <tenant>` for the cluster's tenant) before the script; the script uses the current context. |
-| Service principal | The table above, for the service principal | `Connect-AzAccount -ServicePrincipal` in the same PowerShell session, with a federated credential (`-FederatedToken`) first, or a certificate kept in Key Vault (`-CertificateThumbprint`) second; never a client secret, then call the script without `-UseManagedIdentity`. Needed when the host is in another tenant than the cluster. |
-| Managed identity | The table above, for the identity | `-UseManagedIdentity` uses the host's system-assigned identity (`Connect-AzAccount -Identity`). `-ManagedIdentityId <client ID or resource ID>` picks a user-assigned one when the host has several ([Learn: sign in with a managed identity](https://learn.microsoft.com/powershell/azure/authenticate-noninteractive?view=azps-17.1.0#login-with-a-managed-identity)); it implies `-UseManagedIdentity`. |
+| Service principal | The table above, for the service principal | `Connect-AzAccount -ServicePrincipal` in the same PowerShell session, with a federated credential (`-FederatedToken`) first, or a certificate kept in Key Vault (`-CertificateThumbprint`) second; never a client secret; the script then uses the current Az context. Needed when the host is in another tenant than the cluster. |
+| Managed identity (not used by the examples) | The table above, for the identity | The script's `-UseManagedIdentity` switch exists for an operator's own host only; the pipeline examples and the runbook do not use it. |
 
-A managed identity belongs to one Microsoft Entra tenant. A management host in a different tenant than the cluster cannot use its own managed identity for the cluster's tenant: use a service principal of the cluster's tenant there, or run from a host in that tenant. A managed identity also has no directory read rights by default, so set `azure.hci_resource_provider_object_id` in the infrastructure file.
+For a host in another tenant, the identity is a service principal of the cluster's tenant (federated credential first, certificate second). Set `azure.hci_resource_provider_object_id` in the infrastructure file, because a service principal without directory read rights cannot look it up.
 
 The template assigns these itself; you don't create them:
 
@@ -101,7 +101,7 @@ For a pipeline, see [Running from a pipeline](../runbook/pipelines.md#identity).
 
 `azure.hci_resource_provider_object_id` is the object ID of the Azure Local resource provider's service principal in your tenant (application ID `1412d89f-b8a8-4111-b4fd-e82905cbd85d`). The template assigns it its role on the resource group.
 
-Optional. Without it, `Invoke-ZtpEnvironment.ps1` looks it up with `Get-AzADServicePrincipal`, which needs directory read rights. A managed identity doesn't have those by default, so set it for pipelines. Look it up once with an account that can read the directory:
+Optional. Without it, `Invoke-ZtpEnvironment.ps1` looks it up with `Get-AzADServicePrincipal`, which needs directory read rights. A federated or certificate service principal often doesn't have those by default, so set it for pipelines. Look it up once with an account that can read the directory:
 
 ```powershell
 (Get-AzADServicePrincipal -ApplicationId '1412d89f-b8a8-4111-b4fd-e82905cbd85d').Id

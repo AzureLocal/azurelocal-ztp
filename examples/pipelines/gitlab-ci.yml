@@ -7,9 +7,10 @@
 #   administrator account, with the prerequisites in docs/prerequisites/index.md. Give it the tags "windows" and "ztp".
 # - In the runner's config.toml, [runners.custom_build_dir] enabled = true, so GIT_CLONE_PATH below is allowed. The run's
 #   state is in provisioning.simplified.media_path of the infrastructure file, outside the clone, on every job and every run.
-# - The runner host has a managed identity (Azure VM or Azure Arc-enabled server) with the roles in
-#   docs/runbook/pipelines.md. No secret is stored in GitLab: the infrastructure file holds secret references,
-#   read with -Execute by azurelocal-toolkit's resolver (set AZL_TOOLKIT_ROOT on the runner, or clone the toolkit next to ZTP).
+# - The identity is a service principal with a federated credential (OIDC, first choice), or a service principal whose
+#   certificate is kept in Azure Key Vault and installed on the runner (second choice, Connect-AzAccount -ServicePrincipal
+#   -CertificateThumbprint). Never a client secret. No secret is stored in GitLab: the infrastructure file holds secret
+#   references, read with -Execute by azurelocal-toolkit's resolver (set AZL_TOOLKIT_ROOT on the runner, or clone the toolkit next to ZTP).
 # - If your tier has them, protect the environment azurelocal-ztp-execute and require deployment approvals.
 
 workflow:
@@ -39,9 +40,13 @@ default:
 plan:
   stage: plan
   timeout: 30m
+  id_tokens:
+    AZURE_ID_TOKEN:
+      aud: api://AzureADTokenExchange
   script:
     - |
-      $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE; UseManagedIdentity = $true }
+      Connect-AzAccount -ServicePrincipal -ApplicationId $env:AZURE_CLIENT_ID -Tenant $env:AZURE_TENANT_ID -Subscription $env:AZURE_SUBSCRIPTION_ID -FederatedToken $env:AZURE_ID_TOKEN -WarningAction SilentlyContinue | Out-Null
+      $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE }
       if ($env:ZTP_NODES -ne 'all') { $p.Node = @($env:ZTP_NODES -split ',' | ForEach-Object Trim | Where-Object { $_ }) }
       ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 @p
 
@@ -56,9 +61,24 @@ execute:
   # One run at a time: the share, the BMCs and the state file serve one run.
   resource_group: azurelocal-ztp
   timeout: 8h
+  id_tokens:
+    AZURE_ID_TOKEN:
+      aud: api://AzureADTokenExchange
   script:
     - |
-      $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE; UseManagedIdentity = $true; Execute = $true }
+      Connect-AzAccount -ServicePrincipal -ApplicationId $env:AZURE_CLIENT_ID -Tenant $env:AZURE_TENANT_ID -Subscription $env:AZURE_SUBSCRIPTION_ID -FederatedToken $env:AZURE_ID_TOKEN -WarningAction SilentlyContinue | Out-Null
+      $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE; Execute = $true }
       if ($env:ZTP_NODES -ne 'all') { $p.Node = @($env:ZTP_NODES -split ',' | ForEach-Object Trim | Where-Object { $_ }) }
       if ($env:ZTP_FROM -ne 'none') { $p.From = $env:ZTP_FROM }
       ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 @p
+    # The hand-off holds Azure resource IDs but no secrets, so keep it for developers only.
+    # The next pipeline (OS configuration) reads job execute of the latest successful run through HANDOFF_JOB.
+    - |
+      $media = (ConvertFrom-Yaml (Get-Content -LiteralPath $env:INFRASTRUCTURE_FILE -Raw)).provisioning.simplified.media_path
+      New-Item -ItemType Directory -Path ztp-handoff -Force | Out-Null
+      Copy-Item -Path (Join-Path $media 'ztp-state' '*.ztp-handoff.json') -Destination ztp-handoff -ErrorAction Stop
+  artifacts:
+    paths:
+      - ztp-handoff/
+    expire_in: 7 days
+    access: developer

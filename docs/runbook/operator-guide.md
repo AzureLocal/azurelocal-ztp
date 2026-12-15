@@ -360,7 +360,7 @@ Start-Process -FilePath pwsh -WorkingDirectory $ztp -WindowStyle Normal `
 - Add `-Node node-01, node-02` to the call to limit the run, exactly as in [Step 3](#step-3-run-execute).
 - **Unconfirmed:** whether a given tool or agent ends the process tree of the shell it started, children included. A tool that puts its shell in a job object that is killed on exit takes this new window with it. If that happens, use pattern 2.
 
-**Pattern 2: a scheduled task.** Task Scheduler starts the process itself, outside your shell and your session, and it keeps running after you sign out. The task must sign in to Azure without a person, so use a managed identity on the host (`-UseManagedIdentity`) or a service principal that the account has already signed in with; see [Identity](./pipelines.md#identity). Run it as an account in local Administrators (the Boot stage creates a share, a local account and a firewall rule):
+**Pattern 2: a scheduled task.** Task Scheduler starts the process itself, outside your shell and your session, and it keeps running after you sign out. The task must sign in to Azure without a person, so use a service principal with a federated credential, or a certificate kept in Key Vault, that the account signs in with first; see [Identity](./pipelines.md#identity). Run it as an account in local Administrators (the Boot stage creates a share, a local account and a firewall rule):
 
 ```powershell
 # Elevated. Registers a one-time task that runs now, as the current account, and keeps running when you sign out.
@@ -372,7 +372,7 @@ Register-ScheduledTask -TaskName 'ZtpRun' -Action $action -Principal $principal 
 Start-ScheduledTask -TaskName 'ZtpRun'
 ```
 
-`D:\ztp\run-ztp.ps1` is a file you write once. It holds the same lines as the command in pattern 1 (transcript, `Set-Location`, the entry point with `-Execute`, and `-UseManagedIdentity` if that's how you sign in). A file keeps the quoting simple and is the one place a rerun changes. `S4U` runs the task without storing a password and without a network credential, so it works for a managed identity or an Az context on disk, and not for anything that needs a network logon as that account; use `-LogonType Password` (and `-Password` on `Register-ScheduledTask`) if the account must reach a network share as itself.
+`D:\ztp\run-ztp.ps1` is a file you write once. It holds the same lines as the command in pattern 1 (transcript, `Set-Location`, the entry point with `-Execute`, and the `Connect-AzAccount -ServicePrincipal` sign-in line before it). A file keeps the quoting simple and is the one place a rerun changes. `S4U` runs the task without storing a password and without a network credential, so it works for an Az context on disk, and not for anything that needs a network logon as that account; use `-LogonType Password` (and `-Password` on `Register-ScheduledTask`) if the account must reach a network share as itself.
 
 Follow it from any shell:
 
@@ -462,10 +462,10 @@ Before it writes the handoff, the run has checked each node:
 
 The portal label **Ready to cluster** is not a field. It is the combination of three fields, all read from Azure: the edge machine's lifecycle is `Provisioned`, its `machineState` is `Purposed`, and the Arc machine is `Connected`. The four mandatory extensions must also be `Succeeded`. The Arc machine's `osName` reads `windows` on Azure Local; the product is in `osSku` (`Azure Stack HCI`), so a query that selects `osName` and expects `Azure Stack HCI` finds nothing.
 
-`Test-ZtpArcMachines.ps1` checks all of it for every node of the infrastructure file, read-only, with a service principal or a managed identity as well as a signed-in user, and exits non-zero on any failure:
+`Test-ZtpArcMachines.ps1` checks all of it for every node of the infrastructure file, read-only, with a service principal as well as a signed-in user, and exits non-zero on any failure:
 
 ```powershell
-# Service principal: sign in in the same session first. Managed identity: add -UseManagedIdentity (and -ManagedIdentityId for a user-assigned one).
+# Service principal: sign in in the same session first (federated credential first, certificate in Key Vault second).
 ./scripts/simplified-provisioning/Test-ZtpArcMachines.ps1 -InfrastructureFile ./infrastructure.yml
 ```
 

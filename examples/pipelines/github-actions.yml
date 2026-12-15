@@ -5,8 +5,11 @@
 # Before you use it:
 # - A self-hosted Windows runner on the management network, running as a service under a local administrator account,
 #   with the prerequisites in docs/prerequisites/index.md. Give it the label "ztp".
-# - The runner host has a managed identity (Azure VM or Azure Arc-enabled server) with the roles in
-#   docs/runbook/pipelines.md. No secret is stored in GitHub: the infrastructure file holds secret references,
+# - The sign-in identity is a user or service principal with a FEDERATED credential (OIDC, first choice), or a
+#   service principal whose certificate is kept in Azure Key Vault and installed on the runner (second choice,
+#   Connect-AzAccount -ServicePrincipal -CertificateThumbprint). Assign the roles in docs/runbook/pipelines.md.
+#   Never use a client secret.
+# - No secret is stored in GitHub: the infrastructure file holds secret references,
 #   read with -Execute by azurelocal-toolkit's resolver (set AZL_TOOLKIT_ROOT on the runner, or clone the toolkit next to ZTP).
 # - An environment named azurelocal-ztp-execute with required reviewers.
 
@@ -37,6 +40,7 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write
 
 env:
   # Inputs reach the script through environment variables, never pasted into the script text.
@@ -51,10 +55,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Azure OIDC login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          enable-AzPSSession: true
       - name: Invoke-ZtpEnvironment.ps1 (plan)
         shell: pwsh
         run: |
-          $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE; UseManagedIdentity = $true }
+          $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE }
           if ($env:ZTP_NODES -ne 'all') { $p.Node = @($env:ZTP_NODES -split ',' | ForEach-Object Trim | Where-Object { $_ }) }
           ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 @p
 
@@ -66,10 +77,31 @@ jobs:
     timeout-minutes: 480
     steps:
       - uses: actions/checkout@v4
+      - name: Azure OIDC login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          enable-AzPSSession: true
       - name: Invoke-ZtpEnvironment.ps1 -Execute
         shell: pwsh
         run: |
-          $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE; UseManagedIdentity = $true; Execute = $true }
+          $p = @{ InfrastructureFile = $env:INFRASTRUCTURE_FILE; Execute = $true }
           if ($env:ZTP_NODES -ne 'all') { $p.Node = @($env:ZTP_NODES -split ',' | ForEach-Object Trim | Where-Object { $_ }) }
           if ($env:ZTP_FROM -ne 'none') { $p.From = $env:ZTP_FROM }
           ./scripts/simplified-provisioning/Invoke-ZtpEnvironment.ps1 @p
+      - name: Stage the hand-off files
+        shell: pwsh
+        run: |
+          $media = (ConvertFrom-Yaml (Get-Content -LiteralPath $env:INFRASTRUCTURE_FILE -Raw)).provisioning.simplified.media_path
+          $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\ztp-handoff" -Force
+          Copy-Item -Path (Join-Path $media 'ztp-state' '*.ztp-handoff.json') -Destination $stage -ErrorAction Stop
+      # The hand-off holds Azure resource IDs but no secrets, so the artifact stays private to the repository.
+      - name: Publish the hand-off files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ztp-handoff
+          path: ${{ runner.temp }}/ztp-handoff
+          retention-days: 7
+          if-no-files-found: error
